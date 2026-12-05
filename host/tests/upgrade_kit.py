@@ -1,10 +1,12 @@
-"""Shared pieces of the upgrade tests (test-seed-upgrade.py,
-test-local-boot.py): a throwaway signing key the VM trusts only in tests
+"""Shared pieces of the upgrade tests (seed_upgrade.py,
+local_boot.py): a throwaway signing key the VM trusts only in tests
 (fw_cfg opt/asta/update-test), test seeds, test boot images, update bundles,
 and a VM driven over its serial console."""
 import hashlib, os, re, secrets, shutil, subprocess, sys, tempfile, time
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 ROOT, OUT = asta.ROOT, asta.OUT
 FIRST_BOOT = [("Coding agent [1]: ", "5\r"), ("Run it as root? [Y/n] ", "y\r"), ("[UTC]: ", "\r")]

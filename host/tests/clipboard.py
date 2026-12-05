@@ -12,11 +12,13 @@ spice-protocol's vdagent messages, and drives the serial console:
   once the agent is attached): a left-button drag selects in the terminal;
 - dragging the terminal window's corner resizes it.
 
-Run: host/test-clipboard.sh (after host/build.sh). Logs: out/test-clipboard-*.
+Run: host/test.sh clipboard (after host/build.sh). Logs: out/test-clipboard-*.
 """
 import os, socket, struct, subprocess, sys, secrets, tempfile, time, threading
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 d = tempfile.mkdtemp(prefix="asta-clip-")
 OUT = asta.OUT

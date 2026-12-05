@@ -15,8 +15,10 @@ A case passes when the machine does what EXPECT says. `--list` prints the
 cases; one or more names run only those.
 """
 import os, subprocess, sys, time
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 from upgrade_kit import Kit, FIRST_BOOT
 

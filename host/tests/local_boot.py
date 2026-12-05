@@ -14,11 +14,12 @@ default, build/seed/root, has it once seed 56d37ae7 or later is built).
           whose release boot image is junk: it must build its own;
   boot 5: the upgrade's image built here runs, with the local change.
 
-Run: host/test-local-boot.sh (after host/build.sh). Logs: out/test-local-boot-*.
+Run: host/test.sh local-boot (after host/build.sh). Logs: out/test-local-boot-*.
 """
 import shutil
 import glob, os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+TESTS = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from upgrade_kit import Kit, fingerprint, FIRST_BOOT, ROOT
 
 seed_root = os.environ.get("ASTA_TEST_SEED_ROOT", os.path.join(ROOT, "build", "seed", "root"))

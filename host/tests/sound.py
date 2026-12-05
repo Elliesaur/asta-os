@@ -2,11 +2,13 @@
 adds) whose output QEMU records to a WAV file; `asta play --tone` plays a
 one-second 440 Hz tone; after a clean power-off the recording must hold it.
 
-Run: host/test-sound.sh (after host/build.sh). Logs: out/test-sound-*.
+Run: host/test.sh sound (after host/build.sh). Logs: out/test-sound-*.
 """
 import array, os, re, secrets, subprocess, sys, tempfile, time, wave
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 from upgrade_kit import FIRST_BOOT
 OUT = asta.OUT

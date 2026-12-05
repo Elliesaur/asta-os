@@ -16,12 +16,14 @@ bundle c (+10) names F2 and has a junk kernel.
   boot 3: c's kernel doesn't load, AstaBoot boots b's image, which gets F1
           again, not F2.
 
-Run: host/test-seed-upgrade.sh (after host/build.sh, with the seed built).
+Run: host/test.sh seed-upgrade (after host/build.sh, with the seed built).
 Logs: out/test-seed-upgrade-*.
 """
 import hashlib, os, re, secrets, shutil, subprocess, sys, tempfile, time
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 ROOT, OUT = asta.ROOT, asta.OUT
 SEED_ROOT = os.path.join(ROOT, "build", "seed", "root")

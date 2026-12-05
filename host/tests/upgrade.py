@@ -15,11 +15,13 @@ the VM accepts only because the host sets fw_cfg opt/asta/update-test:
   boot 3: the junk kernel doesn't load, AstaBoot boots the old one, and the
           upgrade is undone (/src back as it was, nothing staged).
 
-Run: host/test-upgrade.sh (after host/build.sh). Logs: out/test-upgrade-*.
+Run: host/test.sh upgrade (after host/build.sh). Logs: out/test-upgrade-*.
 """
 import os, re, secrets, shutil, subprocess, sys, tempfile, time
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+# HERE is host/: the scripts these tests drive live there.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+HERE = os.path.dirname(TESTS)
+sys.path[:0] = [HERE, TESTS]
 import asta
 ROOT, OUT = asta.ROOT, asta.OUT
 

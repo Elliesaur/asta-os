@@ -357,12 +357,15 @@ boots the image several times and checks everything inside it. It takes about
 
 | Test | What it covers |
 | --- | --- |
-| `host/test-upgrade.sh` | an upgrade kept with a local commit preserved, tampered and older releases refused, a merge conflict resolved, a broken kernel falling back |
-| `host/test-seed-upgrade.sh` | an upgrade that brings a newer seed, a tampered seed refused, a fallback onto the previous seed |
-| `host/test-local-boot.sh` | `gen build --boot` in the VM, a rejected image rolled back, an upgrade that builds its own boot image |
-| `host/test-recovery.sh` | an installed Asta broken from the inside, one thing at a time (boot image, AstaBoot, partition table, seed, root filesystem). It must come back by itself, or after `asta repair` from the ISO. Needs `host/build-iso.sh` |
-| `host/test-clipboard.sh` | the GUI clipboard and the SPICE agent |
-| `host/test-sound.sh` | `asta play` through the VM's sound card |
+| `host/test.sh upgrade` | an upgrade kept with a local commit preserved, tampered and older releases refused, a merge conflict resolved, a broken kernel falling back |
+| `host/test.sh seed-upgrade` | an upgrade that brings a newer seed, a tampered seed refused, a fallback onto the previous seed |
+| `host/test.sh local-boot` | `gen build --boot` in the VM, a rejected image rolled back, an upgrade that builds its own boot image |
+| `host/test.sh recovery` | an installed Asta broken from the inside, one thing at a time (boot image, AstaBoot, partition table, seed, root filesystem). It must come back by itself, or after `asta repair` from the ISO. Needs `host/build-iso.sh` |
+| `host/test.sh clipboard` | the GUI clipboard and the SPICE agent |
+| `host/test.sh sound` | `asta play` through the VM's sound card |
+| `host/test.sh install` | the live ISO installs onto an empty disk, which then boots |
+
+`host/test.sh all` runs the basic test and then every one of these.
 
 Unit tests:
 
