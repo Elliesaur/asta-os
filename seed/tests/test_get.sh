@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression tests for seed/get.sh. Each case is a correctly SIGNED but hostile
-# seed (from the M1 safety review): get.sh must refuse it without running or
+# seed (from a safety review): get.sh must refuse it without running or
 # writing anything outside its own folders. Uses a throwaway key in a temporary
 # copy of the repository; the real seed/allowed_signers is never touched.
 #

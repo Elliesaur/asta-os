@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Regression tests for keyproxy: each one reproduces a way the guest used to
-get past a limit (from the M1 safety review), against a fake upstream.
+get past a limit (from a safety review), against a fake upstream.
 
 Run: python3 host/tests/test_keyproxy.py
 """

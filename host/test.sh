@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The M0 basic test. Builds if needed, then boots twice and grades on the host.
+# The basic test. Builds if needed, then boots twice and grades on the host.
 set -euo pipefail
 # Build output must not depend on the builder's umask (a common 0002 would make
 # directories group-writable, which Asta refuses for the programs it runs as root).

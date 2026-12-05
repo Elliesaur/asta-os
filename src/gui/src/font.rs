@@ -480,7 +480,7 @@ fn draw_line(acc: &mut [f32], w: usize, h: usize, x0: f32, y0: f32, x1: f32, y1:
 mod tests {
     use super::*;
 
-    const DEJAVU: &str = "/home/user/asta-os/build/seed/root/usr/share/fonts/dejavu/DejaVuSansMono.ttf";
+    const DEJAVU: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/seed/root/usr/share/fonts/dejavu/DejaVuSansMono.ttf");
 
     #[test]
     fn garbage_is_refused_not_a_crash() {

@@ -406,7 +406,12 @@ impl Session {
             },
             Cmd::ShowWlanScan => show_wlan_scan()?,
             Cmd::ShowVersion => show_version(),
-            Cmd::ShowGenerations => println!("Generations arrive at milestone 5. Until then, `rollback` restores the saved network settings."),
+            Cmd::ShowGenerations => {
+                // `gen` keeps the generations; this shows its log.
+                if !std::process::Command::new("/current/bin/gen").arg("log").status().is_ok_and(|s| s.success()) {
+                    println!("% Couldn't list the generations (run `gen log` in a shell)");
+                }
+            }
             Cmd::Ping => crate::ping::ping(parse_ip(arg(0)).ok_or("% Bad address")?)?,
             Cmd::Enable => {
                 if !self.root {

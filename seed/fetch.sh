@@ -24,6 +24,7 @@ if [ "${ASTA_MIRRORS:-on}" != off ] && [ -f "$HERE/mirrors.txt" ]; then
     mirrors+=("$orig $dest")
   done < "$HERE/mirrors.txt"
 fi
+[ ${#mirrors[@]} = 0 ] || echo "== mirrors from seed/mirrors.txt are tried first (the defaults are in Australia): edit that file for your region, or set ASTA_MIRRORS=off" >&2
 mirrored() {  # mirrored URL: print the mirror URL for it, if there is one
   local m
   for m in "${mirrors[@]}"; do

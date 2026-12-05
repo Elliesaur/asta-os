@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Asta's native agent (M0).
+//! Asta's native agent.
 //!
 //! Interactive mode: a prompt on the console that talks to the model through
 //! keyproxy and can use three file tools.

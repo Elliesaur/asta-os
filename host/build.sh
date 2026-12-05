@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build everything for M0: agent + init, the kernel, and the qcow2 disk image.
+# Build everything: agent + init, the kernel, and the qcow2 disk image.
 set -euo pipefail
 # Build output must not depend on the builder's umask (a common 0002 would make
 # directories group-writable, which Asta refuses for the programs it runs as root).

@@ -394,8 +394,10 @@ seed/build.sh
 ```
 
 `--clean` starts over. Sources download from the mirrors in `seed/mirrors.txt`
-first (AARNet, in Australia), then from their own sites. Elsewhere, edit that
-file or set `ASTA_MIRRORS=off`.
+first, then from their own sites. The mirrors listed are AARNet's, in
+Australia: anywhere else, put your region's mirrors in that file or set
+`ASTA_MIRRORS=off`. A mirror only affects speed, since every file is checked
+against its pinned hash.
 
 ## Publishing
 

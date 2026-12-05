@@ -2,7 +2,7 @@
 name = "agent"
 version = "0.1.0"
 edition = "2021"
-description = "Asta's native agent (rescue agent; M0 basic test)."
+description = "Asta's native agent (rescue agent; basic test)."
 
 [dependencies]
 agent-core = { path = "../agent-core" }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-side runner for Asta: preflight checks, running the VM, and the M0 test.
+"""Host-side runner for Asta: preflight checks, running the VM, and the basic test.
 
   asta.py preflight            check host tools
   asta.py run [--dev] [...]    boot Asta interactively (Ctrl-A X quits QEMU)

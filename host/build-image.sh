@@ -72,7 +72,7 @@ mcopy -i "$BUILD/boot.img" "$OUT/bzImage" ::/EFI/asta/linux.efi
 printf 'current\t1\n1\tconfirmed\tthe factory image\n' > "$BUILD/generations.txt"
 mcopy -i "$BUILD/boot.img" "$BUILD/generations.txt" ::/EFI/asta/generations.txt
 
-# Root partition: settings the agent reads, plus room for later milestones
+# Root partition: settings the agent reads, plus room for more
 cat > "$BUILD/rootfs/asta/agent.toml" <<'TOML'
 # Asta native agent settings. Change the model here, or with /model in the agent.
 model = "amazon/ergo-1.0"
