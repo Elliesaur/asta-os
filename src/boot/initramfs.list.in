@@ -1,0 +1,92 @@
+# gen_init_cpio list for the built-in initramfs (paths filled in by boot/build.sh).
+# The seed is mounted on /usr; /bin, /sbin and /lib point into it (merged /usr).
+dir /dev 0755 0 0
+nod /dev/console 0600 0 0 c 5 1
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /tmp 1777 0 0
+dir /run 0755 0 0
+dir /persist 0755 0 0
+dir /boot 0700 0 0
+dir /usr 0755 0 0
+dir /etc 0755 0 0
+slink /bin usr/bin 0777 0 0
+slink /sbin usr/bin 0777 0 0
+slink /lib usr/lib 0777 0 0
+slink /lib64 usr/lib 0777 0 0
+file /etc/resolv.conf @ROOTFS@/etc/resolv.conf 0644 0 0
+file /etc/passwd @ROOTFS@/etc/passwd 0644 0 0
+file /etc/group @ROOTFS@/etc/group 0644 0 0
+file /etc/profile @ROOTFS@/etc/profile 0644 0 0
+file /etc/os-release @ROOTFS@/etc/os-release 0644 0 0
+dir /etc/ssl 0755 0 0
+dir /etc/ssl/certs 0755 0 0
+slink /etc/ssl/certs/ca-certificates.crt /usr/share/asta/cacert.pem 0777 0 0
+dir /etc/asta 0755 0 0
+file /etc/asta/agents.conf @ROOTFS@/etc/asta/agents.conf 0644 0 0
+file /etc/asta/version @VERSION@ 0644 0 0
+file /etc/asta/update.conf @ROOTFS@/etc/asta/update.conf 0644 0 0
+file /etc/asta/update-signers @ROOTFS@/etc/asta/update-signers 0644 0 0
+file /etc/asta/seed-signers @ROOTFS@/etc/asta/seed-signers 0644 0 0
+file /etc/asta/AGENTS.md @ROOTFS@/etc/claude-code/CLAUDE.md 0644 0 0
+dir /etc/claude-code 0755 0 0
+file /etc/claude-code/managed-settings.json @ROOTFS@/etc/claude-code/managed-settings.json 0644 0 0
+file /etc/claude-code/CLAUDE.md @ROOTFS@/etc/claude-code/CLAUDE.md 0644 0 0
+dir /etc/claude-code/.claude 0755 0 0
+dir /etc/claude-code/.claude/skills 0755 0 0
+dir /etc/claude-code/.claude/skills/debug-crash 0755 0 0
+file /etc/claude-code/.claude/skills/debug-crash/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/debug-crash/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/gen-workflow 0755 0 0
+file /etc/claude-code/.claude/skills/gen-workflow/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/gen-workflow/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/network 0755 0 0
+file /etc/claude-code/.claude/skills/network/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/network/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/new-cli-tool 0755 0 0
+file /etc/claude-code/.claude/skills/new-cli-tool/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/new-cli-tool/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/new-gui-app 0755 0 0
+file /etc/claude-code/.claude/skills/new-gui-app/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/new-gui-app/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/new-service 0755 0 0
+file /etc/claude-code/.claude/skills/new-service/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/new-service/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/window-manager 0755 0 0
+file /etc/claude-code/.claude/skills/window-manager/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/window-manager/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/world-software 0755 0 0
+file /etc/claude-code/.claude/skills/world-software/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/world-software/SKILL.md 0644 0 0
+dir /etc/claude-code/.claude/skills/prompt-packages 0755 0 0
+file /etc/claude-code/.claude/skills/prompt-packages/SKILL.md @ROOTFS@/etc/claude-code/.claude/skills/prompt-packages/SKILL.md 0644 0 0
+# Homes live on the root partition (init creates them).
+slink /root persist/root 0777 0 0
+slink /home persist/home 0777 0 0
+# Self-editing (gen): the source, the store, generations and the live one.
+slink /src persist/src 0777 0 0
+slink /store persist/store 0777 0 0
+slink /generations persist/generations 0777 0 0
+slink /current persist/current 0777 0 0
+slink /system.spec persist/src/system.spec 0777 0 0
+dir /dev/pts 0755 0 0
+dir /dev/shm 1777 0 0
+dir /asta 0755 0 0
+file /init @BIN@/init 0755 0 0
+file /asta/agent @BIN@/agent 0755 0 0
+file /asta/asta @BIN@/asta 0755 0 0
+file /asta/asta-cli @BIN@/asta-cli 0755 0 0
+file /asta/asta-compositor @BIN@/asta-compositor 0755 0 0
+file /asta/asta-hello @BIN@/asta-hello 0755 0 0
+file /asta/asta-term @BIN@/asta-term 0755 0 0
+file /asta/asta-calc @BIN@/asta-calc 0755 0 0
+file /asta/gen @BIN@/gen 0755 0 0
+file /asta/asta-pkg @BIN@/asta-pkg 0755 0 0
+file /asta/svc @BIN@/svc 0755 0 0
+# Licences of what's in the boot image.
+dir /asta/licenses 0755 0 0
+file /asta/licenses/README @ROOTFS@/asta/licenses/README 0644 0 0
+file /asta/licenses/asta-LICENSE @ROOTFS@/asta/licenses/asta-LICENSE 0644 0 0
+file /asta/licenses/musl-COPYRIGHT @ROOTFS@/asta/licenses/musl-COPYRIGHT 0644 0 0
+file /asta/licenses/rust-COPYRIGHT @ROOTFS@/asta/licenses/rust-COPYRIGHT 0644 0 0
+file /asta/licenses/rust-LICENSE-APACHE @ROOTFS@/asta/licenses/rust-LICENSE-APACHE 0644 0 0
+file /asta/licenses/rust-LICENSE-MIT @ROOTFS@/asta/licenses/rust-LICENSE-MIT 0644 0 0
+file /asta/licenses/linux-COPYING @ROOTFS@/asta/licenses/linux-COPYING 0644 0 0
+file /asta/licenses/linux-GPL-2.0 @ROOTFS@/asta/licenses/linux-GPL-2.0 0644 0 0
+file /asta/licenses/linux-syscall-note @ROOTFS@/asta/licenses/linux-syscall-note 0644 0 0
+# Test helpers (used only by host/test.sh boots).
+dir /asta/test 0755 0 0
+file /asta/test/hwsim-radios.pl @ROOTFS@/asta/test/hwsim-radios.pl 0755 0 0
+slink /asta/resize asta 0777 0 0

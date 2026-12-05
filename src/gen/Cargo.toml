@@ -1,0 +1,15 @@
+[package]
+name = "gen"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's generations: build from /src and /system.spec, switch atomically, check in, roll back."
+
+[[bin]]
+name = "gen"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

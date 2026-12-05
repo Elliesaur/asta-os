@@ -1,0 +1,14 @@
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2021"
+description = "asta-probe: a tiny component for testing self-editing (a version, a check, a service)."
+
+[[bin]]
+name = "asta-probe"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true

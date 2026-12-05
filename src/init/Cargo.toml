@@ -1,0 +1,11 @@
+[package]
+name = "init"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's PID 1."
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

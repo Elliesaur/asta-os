@@ -1,0 +1,13 @@
+[package]
+name = "asta"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's console sessions, the resize tool, `asta set` and `asta clip`."
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+wayland-wire = { path = "../wayland-wire" }
+agent-core = { path = "../agent-core" }
+
+[lints]
+workspace = true

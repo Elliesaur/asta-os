@@ -1,0 +1,4 @@
+doomgeneric by ozkl (https://github.com/ozkl/doomgeneric), GPL-2.0 (see LICENSE),
+commit e257a09527062bfb986b6e5e0780839b6cbd5b71: the engine sources its Makefile
+builds, without the other platforms' files. Asta adds doomgeneric_asta.c (the
+platform layer: frames out on a pipe, keys in on stdin) and changes nothing else.

@@ -1,0 +1,37 @@
+[package]
+name = "astaboot"
+version = "0.1.0"
+edition = "2021"
+description = "AstaBoot: Asta's UEFI boot menu. Pick a generation by number, or by asking the agent."
+
+# Its own workspace: it builds for x86_64-unknown-uefi, not Linux.
+[workspace]
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+overflow-checks = true
+
+[profile.dev]
+panic = "abort"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+undocumented_unsafe_blocks = "deny"
+arithmetic_side_effects = "deny"
+map_err_ignore = "deny"
+allow_attributes_without_reason = "deny"
+missing_safety_doc = "deny"

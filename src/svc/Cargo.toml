@@ -1,0 +1,15 @@
+[package]
+name = "svc"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's service manager: runs the services /current/spec declares (svc daemon), and the svc command."
+
+[[bin]]
+name = "svc"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

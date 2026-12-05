@@ -1,0 +1,10 @@
+[package]
+name = "asta-sys"
+version = "0.1.0"
+edition = "2021"
+description = "The raw Linux system calls Asta needs (all of Asta's unsafe code), and its settings file."
+
+[dependencies]
+
+[lints]
+workspace = true

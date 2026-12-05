@@ -1,0 +1,5 @@
+/out/
+/build/
+/src/target/
+__pycache__/
+/docs/ARCHITECTURE.md

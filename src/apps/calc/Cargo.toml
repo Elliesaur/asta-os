@@ -1,0 +1,15 @@
+[package]
+name = "calc"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's calculator."
+
+[[bin]]
+name = "asta-calc"
+path = "src/main.rs"
+
+[dependencies]
+gui = { path = "../../gui" }
+
+[lints]
+workspace = true

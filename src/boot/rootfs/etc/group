@@ -1,0 +1,9 @@
+root:x:0:
+tty:x:5:
+sshd:x:22:
+claude:x:1000:
+pkgbuild:x:1001:
+pkgapp:x:1002:
+pkgreview:x:1003:
+pkgcc:x:1004:
+nobody:x:65534:

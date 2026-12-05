@@ -1,0 +1,12 @@
+[package]
+name = "agent"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's native agent (rescue agent; M0 basic test)."
+
+[dependencies]
+agent-core = { path = "../agent-core" }
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

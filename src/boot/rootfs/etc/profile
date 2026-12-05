@@ -1,0 +1,4 @@
+# Asta: settings every login shell shares (written by init at boot).
+[ -r /run/asta/env ] && . /run/asta/env
+export SSL_CERT_FILE=/usr/share/asta/cacert.pem
+PS1='\u@asta:\w\$ '

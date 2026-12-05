@@ -1,0 +1,181 @@
+Upstream signing keys
+
+seed/fetch.sh checks each source's upstream signature (seed/sigs) with the key
+named for it in seed/signatures.txt. Each file here is one signer's public key,
+named by its primary fingerprint.
+
+A signature only means something if the key really is the project's. So each
+fingerprint was looked up on a second source, apart from the place the
+signature came from, on 2026-12-05. The three groups below say how that went.
+Check a key again before trusting a new release signed with it, and when
+replacing one.
+
+Confirmed: the fingerprint is published by the project or its host (its own
+site, Savannah, or kernel.org's key repository).
+
+  gcc
+    13975A70E63C361C73AE69EF6EEB81F8981C74C7  (Richard Guenther)
+    https://gcc.gnu.org/mirrors.html prints the signing key's fingerprint
+
+  gmp
+    343C2FF0FBEE5EC2EDBEF399F3599FF828C67298  (Niels Möller)
+    https://gmplib.org/ and his Savannah account
+
+  mpfr
+    A534BE3F83E241D918280AEB5831D11A0D4DB02A  (Vincent Lefèvre)
+    https://www.mpfr.org/mpfr-current/
+
+  mpc
+    AD17A21EF8AED8F1CC02DBD9F7D5C9BF765C61E3  (Andreas Enge)
+    his Savannah account; the GNU keyring
+
+  musl
+    836489290BB6B70F99FFDA0556BCDB593020450F  (musl libc)
+    https://musl.libc.org/musl.pub (the tarball itself comes from a mirror)
+
+  bash and its 20 patches
+    7C0135FB088AAF6C66C650B9BB5869F064EA74AB  (Chet Ramey)
+    his Savannah account; the GNU keyring
+
+  coreutils
+    6C37DC12121A5006BC1DB804DF6FD971306037D9  (Pádraig Brady)
+    Savannah's release keyring for coreutils
+
+  grep, sed, diffutils, gzip
+    155D3FC500C834486D1EEA677FD9FCCB000BEEEE  (Jim Meyering)
+    Savannah's release keyrings for grep, sed, diffutils and gzip
+
+  gawk
+    D1967C63788713177D861ED7DF597815937EC0D2  (Arnold Robbins)
+    his Savannah account; the GNU keyring
+
+  findutils
+    0CF4E8D871593224842832B888DD9E08C5DDACB9  (James Youngman)
+    Savannah's release keyring for findutils
+
+  patch
+    259B3792B3D6D319212CC4DCD5BF9FEB0313653A  (Andreas Gruenbacher)
+    his Savannah account; the GNU keyring
+
+  tar, cpio
+    325F650C4C2B6AD58807327A3602B07F55D0C732  (Sergey Poznyakoff)
+    his Savannah account; the GNU keyring
+
+  xz
+    3690C240CE51B4670D30AD1C38EE757D69184620  (Lasse Collin)
+    https://tukaani.org/misc/lasse_collin_pubkey.txt
+
+  zlib
+    5ED46A6721D365587791E2AA783FCD8E58BCAFBA  (Mark Adler)
+    https://madler.net/madler/pgp.html, linked from zlib.net
+
+  make
+    6D4EEB02AD834703510B117680CB727A20C79BB2  (Paul D. Smith)
+    his Savannah account; the GNU keyring (the signature is by a subkey, expired since October 2026)
+
+  ncurses
+    19882D92DDA4C400C22C0D56CC2AF4472167BE03  (Thomas E. Dickey)
+    https://invisible-island.net/public/public.html
+
+  curl
+    27EDEAF22F3ABCEB50DB9A125CC908FDB71E12C2  (Daniel Stenberg)
+    https://daniel.haxx.se/address.html
+
+  git
+    96E07AF25771955980DAD10020D04E5A713660A7  (Junio C Hamano)
+    kernel.org's developer key repository (pgpkeys.git); the signature is by a subkey
+
+  util-linux
+    B0C64D14301CC6EFAEDF60E4E4B71D5EEC39C284  (Karel Zak)
+    kernel.org's developer key repository (pgpkeys.git)
+
+  e2fsprogs
+    3AB057B7E78D945C8C5591FBD36F769BC11804F0  (Theodore Ts'o)
+    kernel.org's developer key repository (pgpkeys.git); the signature is by a subkey
+
+  bison
+    7DF84374B1EE1F9764BBE25D0DDCAA3278D5264E  (Akim Demaille)
+    his Savannah account; the GNU keyring
+
+  rust
+    108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE  (Rust Language)
+    https://static.rust-lang.org/rust-key.gpg.ascii, the key the Rust project publishes
+
+  openssh
+    7168B983815A5EEF59A4ADFD2A3F414E736060BA  (Damien Miller)
+    https://www.openssh.org/portable.html
+
+  tzcode, tzdata
+    7E3792A9D8ACF7D633BC1588ED97E90E62AA7E34  (Paul Eggert)
+    his Savannah account; the GNU keyring (IANA names him as coordinator but prints no fingerprint)
+
+  openssl
+    B146647E45A7B33947AB226B2A2C87D161692D40  (OpenSSL)
+    https://openssl-library.org/source/ prints the primary key; the signature is by its current subkey
+
+  wpa_supplicant
+    EC4AA0A991A5F2464582D52D2B6EF432EFC895FA  (Jouni Malinen)
+    https://w1.fi/jouni-pgp.asc, linked from w1.fi/security/
+
+  linux
+    647F28654894E3BD457199BE38DBBDC86092693E  (Greg Kroah-Hartman)
+    https://www.kernel.org/signature.html and kernel.org's developer key repository
+
+Weakly confirmed: found only on a weaker source, named for each.
+
+  binutils
+    3A24BC1E8FB409FA9F14371813FCEF89DD9E3C4F  (Nick Clifton)
+    the GNU keyring (gnu-keyring.gpg), read from a mirror
+
+  zstd
+    4EF4AC63455FC9F4545D9B7DEF8FE99528B52FFD  (Zstandard release key)
+    a maintainer's GitHub account keys only (github.com/felixhandte.gpg)
+
+  less
+    AE27252BD6846E7D6EAE1DD6F153A7C833235259  (Mark Nudelman)
+    https://www.greenwoodsoftware.com/less/pubkey.asc, the same site the tarball comes from
+
+  expat
+    3176EF7DB2367F1FCA4F306B1F9B0E909AF37285  (Sebastian Pipping)
+    the maintainer's GitHub account keys only (github.com/hartwork.gpg)
+
+  gdb
+    F40ADB902B24264AA42E50BF92EDB04BFF325CF3  (Joel Brobecker)
+    the GNU keyring (gnu-keyring.gpg), read from a mirror
+
+  strace
+    7BECFE3AF7B280BB52FF77F104BA4521C996DDE1  (Dmitry V. Levin)
+    the maintainer's GitHub account keys only (github.com/ldv-alt.gpg)
+
+  m4
+    71C2CC22B1C4602927D2F3AAA7A16B4A2527436A  (Eric Blake)
+    the GNU keyring (gnu-keyring.gpg), read from a mirror
+
+  flex
+    56C67868E93390AA1039AD1CE4B29C8D64885307  (not stated upstream)
+    https://flexlexer.org/downloads/ names this key for 2.6.4, by key id only
+
+  bc
+    325B54E4653F935A25CF32BDA186278D426A38E9  (Ken Pizzini)
+    the GNU keyring (gnu-keyring.gpg), read from a mirror
+
+  libnl
+    67DA3FAEBAE276BA58FC6CE314F18A98993AECD5  (Thomas Haller)
+    the maintainer's GitHub account keys only (github.com/thom311.gpg)
+
+Not confirmed: no second source was found. These keys are trusted only because
+they made the signature on the release that was pinned.
+
+  dosfstools
+    25714AECDBFDACEE1CE95FE77F6022516E869F64  (not stated upstream)
+    no second source found: taken from the signature itself
+
+  elfutils
+    6C2B631563B8D330578D3CB474FD3FA2779E7073  (not stated upstream)
+    no second source found: it isn't in the keyrings sourceware.org publishes for elfutils
+
+Five sources publish no signature and rest on their pinned hash alone: Mbed TLS,
+perl, the DejaVu fonts, the CA bundle, and Claude Code's binary (which is never in
+Asta's images). Some of these keys have expired since they signed the pinned
+release (gmp, mpc, make, libnl, tz); fetch.sh accepts an expired key and refuses
+a revoked one.

@@ -1,0 +1,85 @@
+# Seed sources: name version file url [mirror]
+# Hashes live in sources.sha256 and are checked before anything is unpacked.
+# Mirrors carry the same upstream file; Alpine's distfiles and Debian's pool
+# are used where upstream (GitHub, musl.libc.org) may be unreachable.
+#
+# --- toolchain
+binutils   2.47     binutils-2.47.tar.xz   https://ftp.gnu.org/gnu/binutils/binutils-2.47.tar.xz
+gcc        16.2.0   gcc-16.2.0.tar.xz      https://ftp.gnu.org/gnu/gcc/gcc-16.2.0/gcc-16.2.0.tar.xz
+gmp        6.3.0    gmp-6.3.0.tar.xz       https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+mpfr       4.2.2    mpfr-4.2.2.tar.xz      https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.xz
+mpc        1.3.1    mpc-1.3.1.tar.gz       https://ftp.gnu.org/gnu/mpc/mpc-1.3.1.tar.gz
+musl       1.2.6    musl-1.2.6.tar.gz      https://musl.libc.org/releases/musl-1.2.6.tar.gz https://distfiles.alpinelinux.org/distfiles/edge/musl-1.2.6.tar.gz
+# --- basics
+bash       5.3      bash-5.3.tar.gz        https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz
+# bash's official patches, applied in order by build.sh (each one is signed)
+bash53-001 5.3     bash53-001             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-001
+bash53-002 5.3     bash53-002             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-002
+bash53-003 5.3     bash53-003             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-003
+bash53-004 5.3     bash53-004             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-004
+bash53-005 5.3     bash53-005             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-005
+bash53-006 5.3     bash53-006             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-006
+bash53-007 5.3     bash53-007             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-007
+bash53-008 5.3     bash53-008             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-008
+bash53-009 5.3     bash53-009             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-009
+bash53-010 5.3     bash53-010             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-010
+bash53-011 5.3     bash53-011             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-011
+bash53-012 5.3     bash53-012             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-012
+bash53-013 5.3     bash53-013             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-013
+bash53-014 5.3     bash53-014             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-014
+bash53-015 5.3     bash53-015             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-015
+bash53-016 5.3     bash53-016             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-016
+bash53-017 5.3     bash53-017             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-017
+bash53-018 5.3     bash53-018             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-018
+bash53-019 5.3     bash53-019             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-019
+bash53-020 5.3     bash53-020             https://ftp.gnu.org/gnu/bash/bash-5.3-patches/bash53-020
+coreutils  9.12     coreutils-9.12.tar.xz  https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
+grep       3.12     grep-3.12.tar.xz       https://ftp.gnu.org/gnu/grep/grep-3.12.tar.xz
+sed        4.10     sed-4.10.tar.xz        https://ftp.gnu.org/gnu/sed/sed-4.10.tar.xz
+gawk       5.4.2    gawk-5.4.2.tar.xz      https://ftp.gnu.org/gnu/gawk/gawk-5.4.2.tar.xz
+findutils  4.11.0   findutils-4.11.0.tar.xz https://ftp.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz
+diffutils  3.12     diffutils-3.12.tar.xz  https://ftp.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz
+patch      2.8.1    patch-2.8.1.tar.xz     https://ftp.gnu.org/gnu/patch/patch-2.8.1.tar.xz
+tar        1.35     tar-1.35.tar.xz        https://ftp.gnu.org/gnu/tar/tar-1.35.tar.xz
+gzip       1.15     gzip-1.15.tar.xz       https://ftp.gnu.org/gnu/gzip/gzip-1.15.tar.xz
+xz         5.8.5    xz-5.8.5.tar.xz        https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.xz https://deb.debian.org/debian/pool/main/x/xz-utils/xz-utils_5.8.5.orig.tar.xz
+zstd       1.6.0    zstd-1.6.0.tar.gz      https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz https://distfiles.alpinelinux.org/distfiles/edge/zstd-1.6.0.tar.gz
+zlib       1.4      zlib-1.4.tar.xz        https://www.zlib.net/zlib-1.4.tar.xz
+make       4.4.1    make-4.4.1.tar.gz      https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+ncurses    6.6      ncurses-6.6.tar.gz     https://ftp.gnu.org/gnu/ncurses/ncurses-6.6.tar.gz
+less       710      less-710.tar.gz        https://www.greenwoodsoftware.com/less/less-710.tar.gz
+# --- network and source control
+mbedtls    3.6.8    mbedtls-3.6.8.tar.bz2  https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2 https://distfiles.alpinelinux.org/distfiles/edge/mbedtls-3.6.8.tar.bz2
+curl       8.23.0   curl-8.23.0.tar.xz     https://curl.se/download/curl-8.23.0.tar.xz
+git        2.56.1   git-2.56.1.tar.xz      https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+cacert     2026-12-03 cacert-2026-12-03.pem https://curl.se/ca/cacert-2026-12-03.pem
+# --- debug
+expat      2.11.0   expat-2.11.0.tar.xz    https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz https://distfiles.alpinelinux.org/distfiles/edge/expat-2.11.0.tar.xz
+gdb        18.1     gdb-18.1.tar.xz        https://ftp.gnu.org/gnu/gdb/gdb-18.1.tar.xz
+strace     7.3      strace-7.3.tar.xz      https://github.com/strace/strace/releases/download/v7.3/strace-7.3.tar.xz
+# --- disks
+util-linux 2.42.4   util-linux-2.42.4.tar.xz https://www.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz
+e2fsprogs  1.47.4   e2fsprogs-1.47.4.tar.xz https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz
+dosfstools 4.2      dosfstools-4.2.tar.gz  https://github.com/dosfstools/dosfstools/releases/download/v4.2/dosfstools-4.2.tar.gz https://deb.debian.org/debian/pool/main/d/dosfstools/dosfstools_4.2.orig.tar.gz
+# --- kernel build tools
+m4         1.4.21   m4-1.4.21.tar.xz       https://ftp.gnu.org/gnu/m4/m4-1.4.21.tar.xz
+bison      3.8.2    bison-3.8.2.tar.xz     https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
+flex       2.6.4    flex-2.6.4.tar.gz      https://github.com/westes/flex/releases/download/v2.6.4/flex-2.6.4.tar.gz https://deb.debian.org/debian/pool/main/f/flex/flex_2.6.4.orig.tar.gz
+bc         1.08.2   bc-1.08.2.tar.gz       https://ftp.gnu.org/gnu/bc/bc-1.08.2.tar.gz
+cpio       2.15     cpio-2.15.tar.gz       https://ftp.gnu.org/gnu/cpio/cpio-2.15.tar.gz
+perl       5.44.0   perl-5.44.0.tar.xz     https://www.cpan.org/src/5.0/perl-5.44.0.tar.xz
+# --- Rust programs and prebuilt exceptions
+rust       1.100.1  rust-1.100.1-x86_64-unknown-linux-musl.tar.xz https://static.rust-lang.org/dist/rust-1.100.1-x86_64-unknown-linux-musl.tar.xz
+claude     2.1.332  claude-2.1.332-linux-x64-musl https://downloads.claude.ai/claude-code-releases/2.1.332/linux-x64-musl/claude
+# --- SSH and post-quantum signatures (ML-DSA+Ed25519, ML-KEM), built without OpenSSL
+openssh    10.6p2   openssh-10.6p2.tar.gz  https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
+# --- time zones (data, compiled with IANA's zic)
+tzcode     2026f    tzcode2026f.tar.gz     https://data.iana.org/time-zones/releases/tzcode2026f.tar.gz
+tzdata     2026f    tzdata2026f.tar.gz     https://data.iana.org/time-zones/releases/tzdata2026f.tar.gz
+# --- Wi-Fi (M2): upstream wpa_supplicant against OpenSSL, libnl for nl80211
+openssl    3.5.10   openssl-3.5.10.tar.gz  https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz https://www.openssl.org/source/openssl-3.5.10.tar.gz
+libnl      3.12.0   libnl-3.12.0.tar.gz    https://github.com/thom311/libnl/releases/download/libnl3_12_0/libnl-3.12.0.tar.gz
+elfutils   0.197    elfutils-0.197.tar.bz2 https://sourceware.org/elfutils/ftp/0.197/elfutils-0.197.tar.bz2
+wpa_supplicant 2.12.1 wpa_supplicant-2.12.1.tar.gz https://w1.fi/releases/wpa_supplicant-2.12.1.tar.gz
+# --- fonts (M3/M4): the GUI's text
+dejavu     2.37     dejavu-fonts-ttf-2.37.tar.bz2 https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.tar.bz2

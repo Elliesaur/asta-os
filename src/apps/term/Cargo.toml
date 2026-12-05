@@ -1,0 +1,16 @@
+[package]
+name = "term"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's terminal emulator."
+
+[[bin]]
+name = "asta-term"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../../asta-sys" }
+gui = { path = "../../gui" }
+
+[lints]
+workspace = true

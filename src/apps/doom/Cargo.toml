@@ -1,0 +1,17 @@
+[package]
+name = "doom"
+version = "0.1.0"
+edition = "2021"
+description = "Doom on Asta: the doomgeneric engine (GPL-2.0, built from engine/) in an Asta window, with Freedoom's free game data."
+build = "build.rs"
+
+[[bin]]
+name = "asta-doom"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../../asta-sys" }
+gui = { path = "../../gui" }
+
+[lints]
+workspace = true

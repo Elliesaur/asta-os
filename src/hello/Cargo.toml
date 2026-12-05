@@ -1,0 +1,16 @@
+[package]
+name = "hello"
+version = "0.1.0"
+edition = "2021"
+description = "asta-hello: the smallest Wayland window, used to check the compositor."
+
+[[bin]]
+name = "asta-hello"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+wayland-wire = { path = "../wayland-wire" }
+
+[lints]
+workspace = true

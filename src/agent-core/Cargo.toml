@@ -1,0 +1,15 @@
+[package]
+name = "agent-core"
+version = "0.1.0"
+edition = "2021"
+description = "Shared pieces of Asta's native agent: JSON, SSE, HTTP, the Messages API client and the tool loop."
+
+[features]
+default = ["std"]
+# The Linux HTTP client and the std-only conveniences (the core builds without it).
+std = []
+
+[dependencies]
+
+[lints]
+workspace = true

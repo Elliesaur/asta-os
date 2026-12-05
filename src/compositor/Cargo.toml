@@ -1,0 +1,17 @@
+[package]
+name = "compositor"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's Wayland compositor: KMS, software rendering, core Wayland + xdg_shell (no outside crates)."
+
+[[bin]]
+name = "asta-compositor"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+wayland-wire = { path = "../wayland-wire" }
+gui = { path = "../gui" }
+
+[lints]
+workspace = true

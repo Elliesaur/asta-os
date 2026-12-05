@@ -1,0 +1,2 @@
+# Build output: never part of the system source (gen builds into target/).
+target/

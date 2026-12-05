@@ -1,0 +1,15 @@
+[package]
+name = "world"
+version = "0.1.0"
+edition = "2021"
+description = "asta-world: other distributions' software in its own root (worlds), starting with Alpine."
+
+[[bin]]
+name = "asta-world"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

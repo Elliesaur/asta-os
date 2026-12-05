@@ -1,0 +1,12 @@
+[package]
+name = "gui"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's toolkit: TrueType text, drawing, Wayland windows and an Elm-style app loop (no outside crates)."
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+wayland-wire = { path = "../wayland-wire" }
+
+[lints]
+workspace = true

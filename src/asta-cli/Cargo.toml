@@ -1,0 +1,11 @@
+[package]
+name = "asta-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Asta's Cisco IOS-style network CLI and DHCP client; works with no model and no network."
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+
+[lints]
+workspace = true

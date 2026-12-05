@@ -1,0 +1,10 @@
+# Mirrors tried before each source's own URL (Australia: AARNet).
+# One rewrite per line: ORIGINAL_PREFIX MIRROR_PREFIX. A URL starting with
+# ORIGINAL_PREFIX is tried at MIRROR_PREFIX first, then at its own URL.
+# Mirrors are only about speed: every file is still checked against
+# seed/sources.sha256, so a bad mirror can't change what gets built.
+# Elsewhere in the world, edit or empty this file, or set ASTA_MIRRORS=off.
+# (kernel.org, GitHub, curl.se and rust-lang.org are CDNs with Sydney edges.)
+https://ftp.gnu.org/gnu/                  https://mirror.aarnet.edu.au/pub/gnu/
+https://cdn.openbsd.org/pub/OpenBSD/      https://mirror.aarnet.edu.au/pub/OpenBSD/
+https://www.cpan.org/                     https://mirror.aarnet.edu.au/pub/CPAN/

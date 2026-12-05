@@ -1,0 +1,16 @@
+[package]
+name = "pkg"
+version = "0.1.0"
+edition = "2021"
+description = "Prompt packages: an app installs from a PROMPT.md alone (written in quarantine, checked, reviewed, built as a generation)."
+
+[[bin]]
+name = "asta-pkg"
+path = "src/main.rs"
+
+[dependencies]
+asta-sys = { path = "../asta-sys" }
+agent-core = { path = "../agent-core" }
+
+[lints]
+workspace = true
