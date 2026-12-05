@@ -51,14 +51,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "doom"
-version = "0.1.0"
-dependencies = [
- "asta-sys",
- "gui",
-]
-
-[[package]]
 name = "gen"
 version = "0.1.0"
 dependencies = [

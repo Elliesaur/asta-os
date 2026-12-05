@@ -22,8 +22,4 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 
-Exception: src/apps/doom/engine/ is doomgeneric (id Software's Doom source),
-licensed under the GNU General Public License version 2; see
-src/apps/doom/engine/LICENSE. asta-doom carries that engine inside its binary,
-so a distributed asta-doom binary is under the GPL-2.0 too. See
-THIRD_PARTY.md for everything else Asta builds or downloads.
+See THIRD_PARTY.md for everything else Asta builds or downloads.

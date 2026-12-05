@@ -17,7 +17,6 @@ component calc       calc       asta-calc
 component hello      hello      asta-hello
 component probe      probe      asta-probe
 component world      world      asta-world
-component doom       doom       asta-doom
 
 service probe exec /current/bin/asta-probe --serve
 service probe restart always

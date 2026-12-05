@@ -1266,8 +1266,6 @@ fn test_mode(cfg: Config) -> i32 {
         ("calc", "/asta/asta-calc", &[][..], "display=0", "display=42"),
         // Claude Code ends in some test sandboxes (no TLS); keep the window for the screenshot.
         ("term-claude", "/asta/asta-term", &["--", "/usr/bin/bash", "-c", "for i in $(seq 900); do [ -x /persist/agents/bin/claude ] && break; sleep 1; done; /persist/agents/bin/claude; exec sleep 600"][..], "Claude Code", ""),
-        // Doom: downloads Freedoom through the egress proxy first, so it takes a while.
-        ("doom", "/current/bin/asta-doom", &[][..], "frames=", "frames="),
     ] {
         if !wanted.iter().any(|w| w == check) {
             continue;
@@ -1291,7 +1289,7 @@ fn test_mode(cfg: Config) -> i32 {
             Ok(c) => apps.push(c),
             Err(e) => fact.set("error", format!("{}: {}", program, e)),
         }
-        fact.set("text", wait_for_text(&state, ready, if check == "doom" { 900 } else { 180 }));
+        fact.set("text", wait_for_text(&state, ready, 180));
         if ctl.send(fact).is_err() || ctl.verdict().is_err() {
             return 1;
         }

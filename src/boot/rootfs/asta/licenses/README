@@ -9,7 +9,5 @@ Licences of the boot image.
     musl (C library)         MIT (musl-COPYRIGHT)
     Rust's standard library  MIT or Apache-2.0 (rust-COPYRIGHT,
                              rust-LICENSE-MIT, rust-LICENSE-APACHE)
-  asta-doom                  carries the Doom engine (doomgeneric, GPL-2.0):
-                             source and licence in /src/apps/doom/engine
 
 The seed (/usr) has its own: /usr/share/licenses.

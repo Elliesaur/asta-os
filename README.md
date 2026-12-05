@@ -33,8 +33,8 @@ registry. Its own programs are Rust and depend only on the standard library.
 | --- | --- | --- |
 | Upstream source packages in the seed (`/usr`) | 47 | the toolchain (GCC, binutils, musl, Rust...), shell and core tools, git, curl, OpenSSH, OpenSSL, Mbed TLS, perl, filesystem tools, Wi-Fi, time zones, CA certificates, fonts: listed in `seed/sources.txt` |
 | The Linux kernel | 1 | pinned in `src/boot/versions.env` |
-| Vendored source | 1 | the Doom engine (doomgeneric), in `src/apps/doom/engine` |
-| Packages from crates.io, PyPI, npm or any other registry | 0 | `src/Cargo.lock` lists only Asta's own 18 packages, and nothing in the seed fetches any. The Rust standard library has a few crates of its own; they come inside the Rust toolchain's release |
+| Vendored source | 0 | none |
+| Packages from crates.io, PyPI, npm or any other registry | 0 | `src/Cargo.lock` lists only Asta's own 17 packages, and nothing in the seed fetches any. The Rust standard library has a few crates of its own; they come inside the Rust toolchain's release |
 
 Every component is pinned to a version and a SHA-256, checked before anything is
 unpacked. Everything is built from source except the Rust toolchain, which is
@@ -63,7 +63,6 @@ What a running VM depends on:
   with UEFI firmware, such as QEMU/KVM with OVMF under virt-manager.
 - Downloaded when first used, each pinned by SHA-256:
   - one coding agent from its vendor, chosen at first boot (or none);
-  - Freedoom's game data, the first time Doom runs;
   - an Alpine Linux root filesystem, if you create a world.
 - Online services: the coding agent's own provider. Optionally OpenRouter for
   the rescue agent and the boot chat, and GitHub for `asta upgrade` and
@@ -119,8 +118,11 @@ installs with `asta install /dev/vda`.
 - **The GUI.** `asta gui start` starts it, and `asta gui on` starts it at every
   boot. It is a small Wayland compositor with Asta's own toolkit, on its own
   terminal. Ctrl+Alt+F1 to F6 go to the text terminals and Alt+F7 comes back.
-  It has a terminal (`asta-term`), a calculator and Doom, which uses Freedoom's
-  game data or `asta-doom --wad FILE`.
+  It has a terminal (`asta-term`) and a calculator.
+
+  Doom has run on it too: a port of doomgeneric with Freedoom's game data,
+  drawing and playing sound through Asta's toolkit. The port isn't in this
+  repository.
 
   ![Doom (Freedoom) in an Asta window](docs/images/doom.png)
 - **Clipboard.** In the GUI terminal, dragging selects and copies, and
@@ -129,8 +131,7 @@ installs with `asta install /dev/vda`.
   VM can't read or replace your clipboard. From a shell, use
   `asta clip copy|paste`.
 - **Sound.** `asta play FILE.wav` plays a file and `--tone` plays a test tone.
-  Doom has sound effects but no music. In virt-manager, sound comes through the
-  SPICE viewer.
+  In virt-manager, sound comes through the SPICE viewer.
 - **Disk space.** The root partition (`/persist`) is last on the disk and grows
   to fill it at every boot. After making the VM's disk bigger, `asta disk grow`
   grows it at once.
@@ -446,9 +447,8 @@ by a coding agent.
 
 ## Licences
 
-Asta's own code is under the MIT licence (`LICENSE`). The Doom engine in
-`src/apps/doom/engine` is GPL-2.0. Every other component is listed with its
-licence in [THIRD_PARTY.md](THIRD_PARTY.md).
+Asta's own code is under the MIT licence (`LICENSE`). Every other component
+is listed with its licence in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Every image carries the licence texts of what it contains, in `/asta/licenses`
 for the boot image and `/usr/share/licenses` for the seed. The matching upstream
@@ -473,7 +473,7 @@ src/agent/         the native agent (rescue agent, boot chat, tests)
 src/asta-cli/      network configuration (DHCP, static, Wi-Fi)
 src/compositor/    the Wayland compositor (with the SPICE agent); src/wayland-wire/ its
                    protocol; src/gui/ the toolkit
-src/apps/          asta-term, asta-calc, asta-doom (and prompt packages, as apps/NAME)
+src/apps/          asta-term, asta-calc (and prompt packages, as apps/NAME)
 src/world/         worlds (Alpine) in namespaces
 src/pkg/           asta-pkg: prompt packages
 src/astaboot/      AstaBoot, the UEFI boot menu (its own workspace)

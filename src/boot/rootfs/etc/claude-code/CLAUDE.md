@@ -110,7 +110,7 @@ Skills for common jobs: `new-cli-tool`, `new-service`, `new-gui-app`,
 Asta boots to this console. The GUI is opt-in: `asta gui start` (now) or
 `asta gui on` (also at boot). It runs `gui-session` (default: Asta's own
 Wayland compositor); any compositor or window manager can replace it. Apps:
-`asta-term` (terminal), `asta-calc`, `asta-doom` (Doom, with Freedoom). The person sees the VM's screen in a
+`asta-term` (terminal), `asta-calc`. The person sees the VM's screen in a
 virt-manager or QEMU window, or over VNC.
 
 - Terminals work like a distribution's: the screen's `tty1`-`tty6`

@@ -2,13 +2,13 @@
 
 Asta's own code is under the MIT licence (see `LICENSE`). Everything below is
 other people's work, under its own licence. Asta is not affiliated with or
-endorsed by Anthropic, OpenRouter, id Software or any project listed here.
+endorsed by Anthropic, OpenRouter or any project listed here.
 
 ## In this repository
 
-| Path | What | Licence |
-| --- | --- | --- |
-| `src/apps/doom/engine/` | [doomgeneric](https://github.com/ozkl/doomgeneric) (id Software's Doom source), commit in `UPSTREAM` | GPL-2.0 |
+No third-party source code. `seed/keys` and `seed/sigs` hold upstream
+projects' public signing keys and the signatures of their releases, which the
+build checks.
 
 ## Built from source by the build scripts (not in this repository)
 
@@ -52,7 +52,6 @@ Asta's own Rust programs use no outside crates.
 | What | Licence |
 | --- | --- |
 | Coding agents chosen at first boot (Claude Code and others; see the registry in `src/boot/rootfs/etc/asta/agents.conf`) | each its own terms; Claude Code is proprietary (Anthropic's terms) and is never included in Asta's images |
-| Freedoom (asta-doom's default game data) | BSD-3-Clause |
 | Alpine Linux root filesystems and packages (asta-world) | Alpine's package licences |
 
 ## Licence texts and source, with the binaries

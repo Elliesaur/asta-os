@@ -1,5 +1,5 @@
 [workspace]
-members = ["asta-sys", "agent-core", "agent", "init", "asta", "asta-cli", "wayland-wire", "compositor", "hello", "gui", "apps/calc", "apps/term", "gen", "svc", "probe", "world", "pkg", "apps/doom"]
+members = ["asta-sys", "agent-core", "agent", "init", "asta", "asta-cli", "wayland-wire", "compositor", "hello", "gui", "apps/calc", "apps/term", "gen", "svc", "probe", "world", "pkg"]
 resolver = "2"
 # AstaBoot is a UEFI program with its own workspace.
 exclude = ["astaboot", "pkgs"]

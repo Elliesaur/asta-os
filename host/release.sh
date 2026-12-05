@@ -2,8 +2,7 @@
 # Put together what you publish, in out/release/, ready to upload anywhere:
 #   asta.qcow2          the disk image (compressed qcow2; virt-manager imports it as is)
 #   asta.iso            the live ISO (hybrid: CD or USB stick), if built
-#   asta-src-REV.tar.gz Asta's own source at this commit (MIT; includes the
-#                       Doom engine, GPL-2.0, in src/apps/doom/engine)
+#   asta-src-REV.tar.gz Asta's own source at this commit (MIT)
 #   sources/            every upstream source tarball the images were built
 #                       from (the seed's and the kernel's), checked against
 #                       their pinned SHA-256: the GPL needs the matching
@@ -75,8 +74,8 @@ asta.iso    The live ISO, for a CD or a USB stick (write it as is). Install
 
 Licences: Asta is MIT (LICENSE in the source). The images also contain other
 people's software under its own licences, listed in THIRD_PARTY.md in the
-source: GPL software among it. asta-src-$rev.tar.gz is Asta's own source
-(including the Doom engine, GPL-2.0), and sources/ holds the exact upstream
+source: GPL software among it. asta-src-$rev.tar.gz is Asta's own source,
+and sources/ holds the exact upstream
 source of everything else in the images, as built.
 
 Check the downloads with: sha256sum -c SHA256SUMS

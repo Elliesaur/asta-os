@@ -67,7 +67,7 @@ def preflight(_args=None):
         if not shutil.which(cmd):
             problems.append(f"missing {cmd} ({why}): Debian/Ubuntu {debian}, Fedora {fedora}, Arch {arch}")
 
-    # Compilers and build tools (kernel, seed toolchain, Doom's engine).
+    # Compilers and build tools (kernel, seed toolchain).
     need("gcc", "build-essential", "gcc", "base-devel", "C compiler")
     need("g++", "build-essential", "gcc-c++", "base-devel", "C++ compiler: the seed builds GCC")
     need("make", "build-essential", "make", "base-devel", "make")
@@ -77,7 +77,7 @@ def preflight(_args=None):
     need("awk", "mawk or gawk", "gawk", "gawk", "build scripts")
     need("python3", "python3", "python3", "python", "the host tools (asta.py, keyproxy, egress)")
     need("git", "git", "git", "git", "the source repository inside Asta")
-    need("curl", "curl", "curl", "curl", "downloads (kernel, seed sources, Freedoom)")
+    need("curl", "curl", "curl", "curl", "downloads (kernel, seed sources)")
     need("xz", "xz-utils", "xz", "xz", "unpacking sources")
     need("bzip2", "bzip2", "bzip2", "bzip2", "unpacking sources")
     need("zstd", "zstd", "zstd", "zstd", "prebuilt seeds")
@@ -107,7 +107,7 @@ def preflight(_args=None):
     if shutil.which("gcc") and subprocess.run(["sh", "-c", "echo '#include <libelf.h>' | gcc -E - >/dev/null 2>&1"]).returncode != 0:
         problems.append("missing libelf headers (kernel build): Debian/Ubuntu libelf-dev, Fedora elfutils-libelf-devel, Arch libelf")
     if shutil.which("gcc") and not compiles("int main(void){return 0;}", "-static"):
-        problems.append("can't link static C programs (Doom's engine): Debian/Ubuntu libc6-dev (build-essential), Fedora glibc-static, Arch glibc")
+        problems.append("can't link static C programs: Debian/Ubuntu libc6-dev (build-essential), Fedora glibc-static, Arch glibc")
     # Rust, from rustup, with the two targets Asta builds for.
     if not shutil.which("cargo"):
         problems.append("missing cargo: install Rust from https://rustup.rs (then open a new shell)")
@@ -526,21 +526,8 @@ class Grader:
             return ok, f"reply has the count {expected}" if ok else f"expected {expected}, reply numbers {numbers}"
         if check == "graphics":
             return self.grade_graphics(fact)
-        if check in ("term", "calc", "term-claude", "doom"):
+        if check in ("term", "calc", "term-claude"):
             return self.grade_app(check, fact)
-        if check == "doom-result":
-            # Enter through the menus has started a game: let it play a moment.
-            time.sleep(20)
-            screendump(self.monitor, os.path.join(OUT, "test-doom-result.png"))
-            frames = [int(n) for n in re.findall(r"frames=(\d+)", fact.get("text") or "")]
-            ok = bool(frames) and max(frames) > 0
-            # The menus' Enter presses make sounds: they must have reached the card.
-            peak = recorded_peak(os.path.join(OUT, "test-audio.wav"))
-            if not ok:
-                return False, f"app text: {fact.get('text')!r}"
-            if peak < 1000:
-                return False, f"Doom runs, but no sound reached the sound card (peak {peak} in out/test-audio.wav)"
-            return True, f"Doom is running, with sound (peak {peak}; out/test-doom.png, out/test-doom-result.png)"
         if check in ("term-result", "calc-result"):
             want = {"term-result": r"^typed-ok$", "calc-result": r"display=42"}[check]
             ok = bool(re.search(want, fact.get("text") or "", re.M))
@@ -611,7 +598,7 @@ class Grader:
         if fact.get("error"):
             return False, fact["error"]
         text = fact.get("text") or ""
-        want = {"term": "bash-", "calc": "display=0", "term-claude": "Claude Code", "doom": "frames="}[check]
+        want = {"term": "bash-", "calc": "display=0", "term-claude": "Claude Code"}[check]
         if want not in text:
             return False, f"{check} shows {text[-300:]!r}"
         time.sleep(3)   # let the compositor catch up (software emulation is slow)
@@ -619,11 +606,6 @@ class Grader:
         keys = {"term": "e c h o spc t y p e d minus o k ret", "calc": "1 2 shift-equal 3 0 equal"}.get(check)
         if keys:
             hmp(self.monitor, [f"sendkey {k}" for k in keys.split()])
-        if check == "doom":
-            # Title screen -> menu -> New Game -> episode -> skill: Enter, slowly.
-            for _ in range(5):
-                time.sleep(3)
-                hmp(self.monitor, ["sendkey ret"])
         return True, f"{check} running (out/test-{check}.png)"
 
     def grade_console(self, fact):
@@ -964,7 +946,7 @@ def test_boot(mode, checks, model, timeout, log_path, claude_root=None, disk=Non
     # ttyS0 (firmware, AstaBoot, kernel, console session) on a socket the
     # Console drives; ttyS1 (init's log, the test runner's output) on stdout.
     # wait=on: the VM starts once the Console is connected, so nothing is lost.
-    # The image boots with a sound card, recorded to out/test-audio.wav (the Doom check listens).
+    # The image boots with a sound card, recorded to out/test-audio.wav.
     audio = os.path.join(OUT, "test-audio.wav") if mode == "image" else None
     cmd = qemu_command(mode, secret, fw, ctl_path=ctl_path, model=model,
                        console=f"socket,path={qemu_arg(con_path)},server=on,wait=on", disk=disk, log="stdio", audio=audio)
@@ -1133,7 +1115,7 @@ def test(args):
     results.update({f"dev/{k}": v for k, v in dev.items()})
     seeded = os.path.exists(os.path.join(ROOT, "build", "seed", "stamps", "perl"))
     wifi = os.path.exists(os.path.join(ROOT, "build", "seed", "root", "usr", "bin", "wpa_supplicant"))
-    image_checks = ["read", "egress", "network", "graphics", "term", "term-result", "calc", "calc-result"] + (["seed", "console", "term-claude", "doom", "doom-result", "selfedit", "world"] if seeded else []) + (["wifi"] if wifi else [])
+    image_checks = ["read", "egress", "network", "graphics", "term", "term-result", "calc", "calc-result"] + (["seed", "console", "term-claude", "selfedit", "world"] if seeded else []) + (["wifi"] if wifi else [])
     image = test_boot("image", image_checks, args.model, timeout, log_path, claude_root=True if seeded else None)
     for c in image_checks:
         results[f"image/{c}"] = image[c]
