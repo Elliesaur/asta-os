@@ -10,8 +10,9 @@
 //! Its programs run as root *inside the world* only:
 //!
 //! - own mount, PID, UTS, IPC and network namespaces (it sees only its own
-//!   processes; its only way out to the network is a relay to Asta's egress
-//!   proxy, HTTPS only, at 127.0.0.1:3128 inside the world);
+//!   processes; its only way out to the network is a relay at 127.0.0.1:3128
+//!   inside the world, HTTPS only: to Asta's egress proxy where the host
+//!   runs one, otherwise straight out to public sites (relay.rs));
 //! - a small /dev of its own (null, zero, random, its own pseudo-terminals),
 //!   read-only /sys (without firmware tables) and /proc/sys;
 //! - only a short allowlist of capabilities (no mounting, chroot, raw
@@ -26,6 +27,8 @@
 //! unpacked. A world's disk use isn't limited (see asta-world list).
 
 #![forbid(unsafe_code)]
+
+mod relay;
 
 use std::fs;
 use std::os::unix::process::CommandExt;
@@ -148,7 +151,7 @@ fn create_alpine(name: &str, args: &[String]) -> R<u8> {
     real_dir(&format!("{}/etc", root))?;
     real_dir(&format!("{}/etc/apk", root))?;
     write_new(&format!("{}/etc/apk/repositories", root), &format!("{m}/v{b}/main\n{m}/v{b}/community\n", m = mirror, b = branch))?;
-    write_new(&format!("{}/etc/resolv.conf", root), "# No DNS: Asta's egress proxy resolves names (HTTPS_PROXY).\n")?;
+    write_new(&format!("{}/etc/resolv.conf", root), "# No DNS: the proxy at HTTPS_PROXY resolves names, outside the world.\n")?;
     fs::write(format!("{}/{}/world.conf", WORLDS, name), format!("alpine {}\n", version)).map_err(|e| e.to_string())?;
     println!("== world {} ready: asta-world run {} -- apk add PACKAGE", name, name);
     Ok(0)
@@ -210,7 +213,7 @@ fn egress_addr() -> Option<String> {
 }
 
 /// Copy one tunnel both ways until either side closes.
-fn splice(a: std::net::TcpStream, b: std::net::TcpStream) {
+pub(crate) fn splice(a: std::net::TcpStream, b: std::net::TcpStream) {
     let (Ok(a2), Ok(b2)) = (a.try_clone(), b.try_clone()) else { return };
     let up = std::thread::spawn(move || {
         let (mut from, mut to) = (a, b2);
@@ -266,27 +269,37 @@ fn run(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(format!("{}/{}/lock", WORLDS, name)).map_err(|e| format!("lock: {}", e))?;
     asta_sys::flock(lock.as_fd(), false, false).map_err(|e| format!("world {} is being deleted ({})", name, e))?;
     // The relay thread starts before the new network namespace exists, so it
-    // stays outside and can reach the egress proxy; it serves a listener
-    // made inside.
+    // stays outside and can reach the network; it serves a listener made
+    // inside. Where the host runs an egress proxy, every connection is
+    // handed to it; where there is none, the checks are made here (relay.rs).
     let (tx, rx) = std::sync::mpsc::channel::<std::net::TcpListener>();
     let egress = egress_addr();
-    let relay = egress.clone().map(|egress| {
-        std::thread::spawn(move || {
-            let Ok(listener) = rx.recv() else { return };
-            let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            for conn in listener.incoming().flatten() {
-                if live.load(std::sync::atomic::Ordering::Relaxed) >= 32 {
-                    continue; // dropped: too many tunnels at once
-                }
-                let Ok(out) = std::net::TcpStream::connect(&egress) else { continue };
-                let live = live.clone();
-                live.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                std::thread::spawn(move || {
-                    splice(conn, out);
-                    live.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-                });
+    let own = if egress.is_none() { relay::own_networks() } else { Vec::new() };
+    std::thread::spawn(move || {
+        let Ok(listener) = rx.recv() else { return };
+        let own = std::sync::Arc::new(own);
+        let live = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        for conn in listener.incoming().flatten() {
+            if live.load(std::sync::atomic::Ordering::Relaxed) >= 32 {
+                continue; // dropped: too many tunnels at once
             }
-        })
+            let out = match &egress {
+                Some(egress) => match std::net::TcpStream::connect(egress) {
+                    Ok(out) => Some(out),
+                    Err(_) => continue,
+                },
+                None => None,
+            };
+            let (live, own) = (live.clone(), own.clone());
+            live.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::spawn(move || {
+                match out {
+                    Some(out) => splice(conn, out),
+                    None => relay::serve(conn, &own),
+                }
+                live.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            });
+        }
     });
     let e = |what: &str, err: asta_sys::Errno| format!("{}: {}", what, err);
     use asta_sys::{CLONE_NEWIPC, CLONE_NEWNET, CLONE_NEWNS, CLONE_NEWPID, CLONE_NEWUTS};
@@ -294,12 +307,8 @@ fn run(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     asta_sys::make_private("/").map_err(|x| e("mount propagation", x))?;
     let probe = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|x| format!("loopback: {}", x))?;
     asta_sys::set_interface_up(probe.as_fd(), "lo", true).map_err(|x| e("loopback", x))?;
-    if relay.is_some() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:3128").map_err(|x| format!("relay: {}", x))?;
-        let _ = tx.send(listener);
-    } else {
-        eprintln!("asta-world: no egress proxy known; the world has no network");
-    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:3128").map_err(|x| format!("relay: {}", x))?;
+    let _ = tx.send(listener);
     let status = Command::new("/proc/self/exe").arg("enter").arg(name).arg(access.flag()).arg("--").args(cmd).status().map_err(|x| format!("entering world {}: {}", name, x))?;
     drop(lock);
     Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(1))

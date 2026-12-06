@@ -120,9 +120,9 @@ installs with `asta install /dev/vda`.
   terminal. Ctrl+Alt+F1 to F6 go to the text terminals and Alt+F7 comes back.
   It has a terminal (`asta-term`) and a calculator.
 
-  Doom has run on it too: a port of doomgeneric with Freedoom's game data,
-  drawing and playing sound through Asta's toolkit. The port isn't in this
-  repository.
+  Doom runs on it too: doomgeneric with Freedoom's game data, as a window on
+  Asta's desktop with sound. It isn't in this repository. Ask the coding agent
+  for it and it builds one in an Alpine world.
 
   ![Doom (Freedoom) in an Asta window](docs/images/doom.png)
 - **Clipboard.** In the GUI terminal, dragging selects and copies, and
@@ -131,7 +131,9 @@ installs with `asta install /dev/vda`.
   VM can't read or replace your clipboard. From a shell, use
   `asta clip copy|paste`.
 - **Sound.** `asta play FILE.wav` plays a file and `--tone` plays a test tone.
-  In virt-manager, sound comes through the SPICE viewer.
+  In virt-manager, sound comes through the SPICE viewer. If virt-manager's own
+  window stays silent, open the VM with `remote-viewer "$(virsh domdisplay asta)"`
+  instead, which plays the same sound.
 - **Disk space.** The root partition (`/persist`) is last on the disk and grows
   to fill it at every boot. After making the VM's disk bigger, `asta disk grow`
   grows it at once.
@@ -145,7 +147,7 @@ installs with `asta install /dev/vda`.
   generation.
 - **Worlds.** `asta-world create alpine NAME`, then
   `asta-world run NAME -- apk add ...`, runs Alpine's software in its own
-  namespaces.
+  namespaces. A world's only network is HTTPS to public sites.
 
 ## Changing the system
 
@@ -345,7 +347,9 @@ set `"network": "allowlist"` and `"egress_allow"` in
 `~/.config/asta/keyproxy.json`. The key proxy has a model allowlist
 (`host/keyproxy.py --allow MODEL`, `--list`) and a daily spending cap
 (`daily_cap_usd` in `keyproxy.json`, default 2.0). Under virt-manager there is
-neither, and the VM has ordinary networking.
+neither, and the VM has ordinary networking. Worlds are still held to HTTPS on
+port 443 to public addresses there: `asta-world` checks each connection itself,
+with no log and no allowlist.
 
 ### Test
 
@@ -364,6 +368,7 @@ boots the image several times and checks everything inside it. It takes about
 | `host/test.sh recovery` | an installed Asta broken from the inside, one thing at a time (boot image, AstaBoot, partition table, seed, root filesystem). It must come back by itself, or after `asta repair` from the ISO. Needs `host/build-iso.sh` |
 | `host/test.sh clipboard` | the GUI clipboard and the SPICE agent |
 | `host/test.sh sound` | `asta play` through the VM's sound card |
+| `host/test.sh world-direct` | a world's network without the egress proxy, as under virt-manager: `apk add` works, and local addresses, other ports and plain HTTP are refused. Needs the internet |
 | `host/test.sh install` | the live ISO installs onto an empty disk, which then boots |
 
 `host/test.sh all` runs the basic test and then every one of these.

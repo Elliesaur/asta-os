@@ -156,12 +156,14 @@ def recorded_peak(path):
     return max((abs(s) for s in samples), default=0)
 
 
-def qemu_command(mode, secret, extra_fw_cfg, ctl_path=None, model=None, console=None, disk=None, log=None, audio=None):
+def qemu_command(mode, secret, extra_fw_cfg, ctl_path=None, model=None, console=None, disk=None, log=None, audio=None, direct=False):
     """mode: 'dev' (direct kernel boot), 'image' (qcow2 under OVMF) or 'iso'.
     `console` is the chardev (without id) for the first serial port, ttyS0:
     the firmware's, AstaBoot's and the kernel's console, and Asta's main
     terminal line, like `qemu -nographic`. `log` is one for a second serial
-    port, ttyS1, where init writes its log (and the test runner its output)."""
+    port, ttyS1, where init writes its log (and the test runner its output).
+    `direct` gives the guest an ordinary network with no egress proxy, as
+    under virt-manager."""
     for path in (sys.executable, KEYPROXY, EGRESS):
         # QEMU splits guestfwd's command on spaces; we can't quote around that.
         if any(c.isspace() for c in path):
@@ -176,6 +178,8 @@ def qemu_command(mode, secret, extra_fw_cfg, ctl_path=None, model=None, console=
     nic = (f"user,model=virtio-net-pci,restrict=on,"
            f"guestfwd=tcp:{API_ADDR}:{API_PORT}-cmd:{proxy_cmd},"
            f"guestfwd=tcp:{EGRESS_ADDR}:{EGRESS_PORT}-cmd:{egress_cmd}")
+    if direct:
+        nic = f"user,model=virtio-net-pci,guestfwd=tcp:{API_ADDR}:{API_PORT}-cmd:{proxy_cmd}"
     cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "2G", "-smp", "2", *accel,
            "-nic", nic, "-display", "none", "-no-reboot"]
     if mode == "dev":
@@ -227,7 +231,7 @@ def qemu_command(mode, secret, extra_fw_cfg, ctl_path=None, model=None, console=
     if ctl_path:
         cmd += ["-chardev", f"socket,id=ctl,path={qemu_arg(ctl_path)},server=on,wait=on",
                 "-device", "virtserialport,chardev=ctl,name=asta.ctl"]
-    fw = {"secret": secret, "egress": f"{EGRESS_ADDR}:{EGRESS_PORT}", **extra_fw_cfg}
+    fw = {"secret": secret, **({} if direct else {"egress": f"{EGRESS_ADDR}:{EGRESS_PORT}"}), **extra_fw_cfg}
     if model:
         fw["model"] = model
     for k, v in fw.items():

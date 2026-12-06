@@ -133,6 +133,10 @@ virt-manager or QEMU window, or over VNC.
 - In virt-manager or on real hardware there's no proxy (`HTTPS_PROXY` is
   unset): DHCP gives an address and DNS, and the internet is reached
   directly, LAN included.
+- A world (`asta-world`) gets less either way: HTTPS to public sites only,
+  through the host's proxy or, where there is none, through `asta-world`'s
+  own relay. Install a world's packages from inside it; don't download them
+  on Asta to get around this.
 - `asta-cli` configures real networks (DHCP, static, Wi-Fi): see the
   `network` skill.
 

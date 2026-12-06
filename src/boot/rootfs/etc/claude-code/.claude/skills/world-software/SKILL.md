@@ -15,7 +15,7 @@ asta-world list
 asta-world delete apps
 ```
 
-- A world's only network is a relay to Asta's egress proxy (HTTPS only), at `HTTPS_PROXY=http://127.0.0.1:3128` inside it; Alpine's repositories are set to the https mirror.
+- A world's only network is a relay at `HTTPS_PROXY=http://127.0.0.1:3128` inside it: HTTPS on port 443 to public sites, nothing else (no DNS, no plain HTTP, no LAN). Under `host/run.sh` it leads to the host's egress proxy; in virt-manager or on real hardware `asta-world` checks and opens the connections itself. Alpine's repositories are set to the https mirror, so `apk add` works inside the world in both cases.
 - `--gui` shares only Asta's Wayland socket (the app is a window like any other; it can't see the keyboard or screen otherwise). Apps from other distributions want an **XKB keymap**: make one once with `asta-world run apps -- apk add xkbcli` and `asta-world run apps -- xkbcli compile-keymap --layout us > /persist/asta/xkb.keymap`; the compositor sends it to every client from then on.
 - Asta's compositor speaks core Wayland and xdg_shell. Toolkits that need more (subsurfaces, decorations, dmabuf) may refuse to start: grow the compositor (`window-manager` skill) or run the world's own compositor as the session (below).
 

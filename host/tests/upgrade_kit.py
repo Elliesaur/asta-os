@@ -98,16 +98,17 @@ class Kit:
         subprocess.run(["tar", "-cf", f"{self.d}/sets.tar", "-C", self.sets, *sorted(os.listdir(self.sets))], check=True)
 
     # ---- the VM
-    def boot(self, n, answers=(), timeout=600, must=True, until="root@asta"):
+    def boot(self, n, answers=(), timeout=600, must=True, until="root@asta", direct=False):
         """Start the VM and wait for a shell (or for the text `until`). With
         must=False a machine that never gets there is a result, not an error:
-        returns whether it did."""
+        returns whether it did. `direct`: an ordinary network, no egress proxy."""
         sock = f"{self.d}/ttyS0-{n}.sock"
         self.ttys1 = os.path.join(OUT, f"test-{self.name}-ttyS1-{n}.log")
         cmd = asta.qemu_command("image", secrets.token_hex(16), {"update-test": "1", "update-signer": self.signer},
                                 console=f"socket,path={asta.qemu_arg(sock)},server=on,wait=on", disk=self.disk,
-                                log=f"file,path={asta.qemu_arg(self.ttys1)}")
-        cmd += ["-drive", f"if=virtio,format=raw,readonly=on,file={asta.qemu_arg(self.d + '/sets.tar')}"]
+                                log=f"file,path={asta.qemu_arg(self.ttys1)}", direct=direct)
+        if os.path.exists(self.d + "/sets.tar"):
+            cmd += ["-drive", f"if=virtio,format=raw,readonly=on,file={asta.qemu_arg(self.d + '/sets.tar')}"]
         self.q = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=open(os.path.join(OUT, f"test-{self.name}-qemu-{n}.log"), "wb"), stderr=subprocess.STDOUT)
         self.con = asta.Console(sock, os.path.join(OUT, f"test-{self.name}-ttyS0-{n}.log"), self.q, list(answers), also=open(self.log_path, "ab"))
         up = self.wait_for(until, timeout)

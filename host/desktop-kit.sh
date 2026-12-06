@@ -86,6 +86,11 @@ Asta $rev: the desktop check
 6. Terminals: Ctrl+Alt+F1 (text), Alt+F7 (back to the GUI), Ctrl+Alt+F2.
    Serial: View > Consoles > Serial 1, press Enter: a session there too.
 
+7. Sound: in the session, run   asta play --tone
+   Expect: a tone from your computer's speakers. If virt-manager's window
+   stays silent, close it and open the VM with
+   remote-viewer "\$(virsh domdisplay $name)"   which plays the same sound.
+
 Report: which numbers worked, and for any that didn't, what you saw.
 If the mouse is wrong (offset, stuck, no clicks), say how, and whether
 "asta gui stop" fixes it (the mouse goes back to the tablet then).
