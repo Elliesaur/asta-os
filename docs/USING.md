@@ -1,6 +1,7 @@
 # Using Asta
 
 - [Day to day](#day-to-day)
+- [The agent and the GUI together](#the-agent-and-the-gui-together)
 - [Changing the system](#changing-the-system)
 - [Upgrading](#upgrading)
 - [When it won't start](#when-it-wont-start)
@@ -84,6 +85,44 @@
 
   *KDE Plasma from an Alpine world owning the screen. Asta's terminal is on the
   left and Plasma's Konsole on the right: the same kernel, two systems.*
+
+## The agent and the GUI together
+
+The coding agent and the GUI are on different terminals of the same screen, and
+both keep running whichever one you are looking at. The agent is on `tty1`,
+the text terminals are `tty1` to `tty6`, and the GUI takes the next free one,
+normally `tty7`.
+
+| From | To | Keys |
+| --- | --- | --- |
+| The GUI | A text terminal | Ctrl+Alt+F1 to F6 |
+| A text terminal | Another text terminal | Alt+F1 to F6 |
+| A text terminal | The GUI | Alt+F7 |
+
+Your own desktop usually takes Ctrl+Alt+F-keys before the VM sees them. In
+virt-manager, use the Send Key menu, which has each of them. Alt+F7 from a
+text terminal goes through as it is.
+
+You can work with both in any of these ways:
+
+- **Switch between them.** Ask the agent for something on `tty1`, press Alt+F7
+  to see it in the GUI, and Ctrl+Alt+F1 to go back. The agent carries on
+  working while you are away, and a window it opens is there when you return.
+- **Put the agent in a window.** In the GUI's terminal, or from any shell,
+  `asta-term -- claude &` opens the coding agent in its own window beside what
+  it is changing. This is a second session of the agent, and the one on `tty1`
+  is still there. The GUI's terminal can copy and paste, which the text
+  terminals can't.
+- **Use the serial console for the agent.** In virt-manager, View > Consoles >
+  Serial 1 shows a terminal that waits for Enter and then starts an agent.
+  Leave the screen on the GUI and talk to the agent there, with your own
+  computer's copy and paste.
+
+A change to the compositor restarts the GUI and closes its windows. When the
+agent makes that change from a window inside the GUI, the GUI is left running
+and the agent says how to restart it (`asta gui stop; asta gui start`). That
+restart closes the agent's own window, so it is best done from `tty1` or the
+serial console.
 
 ## Changing the system
 
