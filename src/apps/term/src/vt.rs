@@ -77,6 +77,13 @@ pub struct Screen {
     pub replies: Vec<u8>,
     pub dirty: Vec<bool>,
     pub scrollback: Vec<Vec<Cell>>,
+    /// Lines ever moved into the scrollback: a scrolled-up view moves by
+    /// how much this grew, so it stays on the same text.
+    pub pushed: usize,
+    /// The program asked for mouse reports (modes 1000, 1002, 1003), and
+    /// for the SGR form of them (1006).
+    pub mouse: bool,
+    pub mouse_sgr: bool,
 }
 
 impl Screen {
@@ -100,6 +107,9 @@ impl Screen {
             replies: Vec::new(),
             dirty: vec![true; rows],
             scrollback: Vec::new(),
+            pushed: 0,
+            mouse: false,
+            mouse_sgr: false,
         }
     }
 
@@ -140,7 +150,9 @@ impl Screen {
             self.saved.row = saved_row;
             self.cur.row = fit(&mut self.grid, self.cur.row, None);
         } else {
+            let before = self.scrollback.len();
             self.cur.row = fit(&mut self.grid, self.cur.row, Some(&mut self.scrollback));
+            self.pushed = self.pushed.wrapping_add(self.scrollback.len().saturating_sub(before));
             let over = self.scrollback.len().saturating_sub(2000);
             self.scrollback.drain(..over);
         }
@@ -188,6 +200,7 @@ impl Screen {
             let line = self.grid.remove(self.top);
             if self.top == 0 && self.alt.is_none() {
                 self.scrollback.push(line);
+                self.pushed = self.pushed.wrapping_add(1);
                 if self.scrollback.len() > 2000 {
                     self.scrollback.remove(0);
                 }
@@ -487,6 +500,8 @@ impl Screen {
                         25 => self.cursor_visible = on,
                         2004 => self.bracketed_paste = on,
                         47 | 1047 | 1049 => self.alt_screen(on),
+                        1000 | 1002 | 1003 => self.mouse = on,
+                        1006 => self.mouse_sgr = on,
                         _ => {}
                     }
                 }
@@ -495,6 +510,11 @@ impl Screen {
             _ => {}
         }
         self.clamp();
+    }
+
+    /// A full-screen program has the screen (it keeps no scrollback).
+    pub fn on_alt(&self) -> bool {
+        self.alt.is_some()
     }
 
     fn alt_screen(&mut self, on: bool) {
@@ -611,6 +631,20 @@ mod tests {
         assert_eq!((s.rows, s.cols, s.grid.len(), s.grid[0].len()), (5, 20, 5, 20));
         s.feed(b"\r\nfive");
         assert_eq!(s.text().trim_end(), "three\nfour\nfive");
+    }
+
+    #[test]
+    fn counts_lines_pushed_and_notes_mouse_modes() {
+        let mut s = Screen::new(2, 10);
+        s.feed(b"a\r\nb\r\nc\r\nd");
+        assert_eq!((s.pushed, s.scrollback.len()), (2, 2));
+        s.feed(b"\x1b[?1000;1006h");
+        assert!(s.mouse && s.mouse_sgr && !s.on_alt());
+        s.feed(b"\x1b[?1049h\r\n\r\n\r\n");
+        assert!(s.on_alt());
+        assert_eq!(s.pushed, 2);
+        s.feed(b"\x1b[?1049l\x1b[?1000l");
+        assert!(!s.mouse && !s.on_alt());
     }
 
     #[test]

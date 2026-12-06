@@ -3,7 +3,10 @@
 //!   asta-term                 a login shell (bash -l)
 //!   asta-term -- PROGRAM ARGS run something else, e.g. asta-term -- claude
 //!
-//! Mouse wheel scrolls back. Drag to select text (it's copied when you let
+//! The mouse wheel and Shift+PageUp/PageDown scroll back, and the view stays
+//! where it is while the program keeps writing; typing returns to the
+//! bottom. A program that asked for mouse reports gets the wheel instead,
+//! and a full-screen one without them gets arrow keys. Drag to select text (it's copied when you let
 //! go); Ctrl+Shift+C copies the selection, Ctrl+Shift+V pastes (bracketed
 //! when the program asks for that). The clipboard is shared with the host
 //! when the VM has a SPICE agent channel. Everything else goes to the program.
@@ -212,11 +215,18 @@ fn run() -> Result<(), String> {
         if pfd.revents & (asta_sys::POLLIN | asta_sys::POLLHUP) != 0 {
             match master.read(&mut buf) {
                 Ok(n) if n > 0 => {
+                    let before = screen.pushed;
                     screen.feed(buf.get(..n).unwrap_or(&[]));
-                    if scroll != 0 && selection.take().is_some() {
+                    if scroll != 0 {
+                        // Scrolled up: stay on the same text as lines are added below.
+                        let added = screen.pushed.wrapping_sub(before);
+                        let held = scroll.saturating_add(added);
+                        scroll = if screen.on_alt() { 0 } else { held.min(screen.scrollback.len()) };
+                        if scroll != held {
+                            selection = None; // the oldest lines fell away under it
+                        }
                         full = true;
                     }
-                    scroll = 0;
                     if !screen.replies.is_empty() {
                         let r = std::mem::take(&mut screen.replies);
                         let _ = master.write_all(&r);
@@ -264,17 +274,45 @@ fn run() -> Result<(), String> {
                             }
                             continue;
                         }
+                        if mods.shift && (code == keys::PAGE_UP || code == keys::PAGE_DOWN) && !screen.on_alt() {
+                            let page = screen.rows.saturating_sub(1).max(1);
+                            scroll = if code == keys::PAGE_UP { scroll.saturating_add(page).min(screen.scrollback.len()) } else { scroll.saturating_sub(page) };
+                            selection = None;
+                            full = true;
+                            continue;
+                        }
                         if selection.take().is_some() {
                             full = true;
                         }
                         let bytes = key_bytes(code, mods, screen.app_cursor);
                         if !bytes.is_empty() {
+                            if scroll != 0 {
+                                scroll = 0;
+                                full = true;
+                            }
                             master.write_all(&bytes).map_err(|e| e.to_string())?;
                         }
                     }
+                    Event::Scroll(v) if screen.mouse => {
+                        // The program reads the mouse: the wheel is its to use.
+                        let (row, col) = cell_at(pointer, (screen.rows, screen.cols));
+                        let button = if v < 0.0 { 64u8 } else { 65 };
+                        let report = if screen.mouse_sgr {
+                            format!("\x1b[<{};{};{}M", button, col.saturating_add(1), row.saturating_add(1)).into_bytes()
+                        } else {
+                            let at = |n: usize| u8::try_from(n.saturating_add(33)).unwrap_or(255);
+                            vec![0x1b, b'[', b'M', button.saturating_add(32), at(col), at(row)]
+                        };
+                        master.write_all(&report).map_err(|e| e.to_string())?;
+                    }
+                    Event::Scroll(v) if screen.on_alt() => {
+                        // A full-screen program has no scrollback here: arrow keys, as xterm sends.
+                        let key = key_bytes(if v < 0.0 { keys::UP } else { keys::DOWN }, Mods::default(), screen.app_cursor);
+                        master.write_all(&key.repeat(3)).map_err(|e| e.to_string())?;
+                    }
                     Event::Scroll(v) => {
-                        let lines = if v < 0.0 { 3 } else { 0 };
-                        scroll = if v < 0.0 { scroll.saturating_add(lines).min(screen.scrollback.len()) } else { scroll.saturating_sub(3) };
+                        scroll = if v < 0.0 { scroll.saturating_add(3).min(screen.scrollback.len()) } else { scroll.saturating_sub(3) };
+                        selection = None;
                         full = true;
                     }
                     Event::Pointer { x, y } => {
