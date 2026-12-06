@@ -134,6 +134,8 @@ installs with `asta install /dev/vda`.
   In virt-manager, sound comes through the SPICE viewer. If virt-manager's own
   window stays silent, open the VM with `remote-viewer "$(virsh domdisplay asta)"`
   instead, which plays the same sound.
+- **Restart and power off.** `asta restart` and `asta poweroff`, as root. init
+  stops everything, syncs the disks and then does it.
 - **Disk space.** The root partition (`/persist`) is last on the disk and grows
   to fill it at every boot. After making the VM's disk bigger, `asta disk grow`
   grows it at once.

@@ -112,6 +112,8 @@ fn main() -> ExitCode {
         (_, ["install", disk, flags @ ..]) => install(disk, flags),
         (_, ["repair", disk, flags @ ..]) => repair::run(disk, flags),
         (_, ["boot", "retry"]) => boot_retry(),
+        (_, ["restart" | "reboot"]) => power("restart"),
+        (_, ["poweroff" | "shutdown"]) => power("poweroff"),
         (_, ["gui-supervisor"]) => gui_supervisor(),
         (_, ["agent", "list"]) => agent_list(),
         (_, ["agent", "use", name]) => agent_use(name),
@@ -123,7 +125,7 @@ fn main() -> ExitCode {
         (_, ["disk", rest @ ..]) => disk::main(rest),
         (_, ["play", rest @ ..]) => play::main(rest),
         _ => {
-            eprintln!("usage: asta gui on|off|start|stop|status | asta agent list|use NAME | asta clip copy|paste | asta upgrade [--status] | asta remote [set URL|push|restore URL|off] | asta disk grow | asta play FILE.wav|--tone | asta set KEY VALUE | asta settings | asta install DISK [--yes] [--keep-home] | asta repair DISK [--yes] | asta boot retry | asta resize");
+            eprintln!("usage: asta gui on|off|start|stop|status | asta agent list|use NAME | asta clip copy|paste | asta upgrade [--status] | asta remote [set URL|push|restore URL|off] | asta disk grow | asta play FILE.wav|--tone | asta set KEY VALUE | asta settings | asta install DISK [--yes] [--keep-home] | asta repair DISK [--yes] | asta boot retry | asta restart | asta poweroff | asta resize");
             for (k, what) in settings::KEYS {
                 eprintln!("  {:12} {}", k, what);
             }
@@ -469,6 +471,26 @@ fn previous_image_warning() -> Option<String> {
          Asta ISO and run: asta repair DISK\n"
             .to_string()
     })
+}
+
+/// Restart or power off the machine: ask init (its control pipe), which
+/// stops every process, syncs the disks and then does it. Asked from here
+/// directly, this process would die with its terminal before finishing.
+fn power(what: &str) -> Result<u8, String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    const CONTROL: &str = "/run/asta/init.ctl";
+    const O_NONBLOCK: i32 = 0o4000;
+    let mut ctl = fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(CONTROL).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "only root can restart or power off the machine".to_string(),
+        _ => format!("{}: {}", CONTROL, e),
+    })?;
+    println!("{}", if what == "restart" { "Restarting..." } else { "Powering off..." });
+    let _ = std::io::stdout().flush();
+    ctl.write_all(format!("{}\n", what).as_bytes()).map_err(|e| format!("{}: {}", CONTROL, e))?;
+    // init stops everything within a few seconds, this included.
+    std::thread::sleep(Duration::from_secs(60));
+    Err("init didn't act on the request (see the kernel log)".into())
 }
 
 /// Give the newer boot image its three tries back (EFI/asta/boot.txt): the

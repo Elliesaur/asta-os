@@ -3,6 +3,8 @@ or on real hardware: asta-world's own relay (src/world/src/relay.rs) lets the
 world reach public HTTPS sites and nothing else. One VM with an ordinary
 network (QEMU user networking, not restricted, no opt/asta/egress).
 
+It ends with asta restart and asta poweroff, which init must carry out.
+
 Needs the internet (Alpine's mirror). Run: host/test.sh world-direct (after
 host/build.sh). Logs: out/test-world-direct-*.
 """
@@ -12,7 +14,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from upgrade_kit import Kit, FIRST_BOOT
 
 k = Kit("world-direct")
-EXPECTED = 11
+EXPECTED = 13
 
 
 def ask(request):
@@ -45,6 +47,15 @@ try:
     ]:
         got = ask(request)
         k.check(what, got == want, f"got {got}, wanted {want}")
+    # Restart and power off, asked of init: QEMU runs with -no-reboot, so both end it.
+    for n, command in [(2, "asta restart"), (3, "asta poweroff")]:
+        try:
+            k.restart_with(command, timeout=60, what=command)
+            k.check(f"{command} stops the machine cleanly", "stopping everything" in open(k.ttys1, errors="replace").read(), "init logged no clean stop")
+        except AssertionError as e:
+            k.check(f"{command} stops the machine cleanly", False, str(e))
+        if n == 2:
+            k.boot(2, direct=True)
 except AssertionError as e:
     error = str(e)
 k.finish(EXPECTED, error)

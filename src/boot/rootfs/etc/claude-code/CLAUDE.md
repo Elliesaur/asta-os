@@ -140,8 +140,25 @@ virt-manager or QEMU window, or over VNC.
 - `asta-cli` configures real networks (DHCP, static, Wi-Fi): see the
   `network` skill.
 
+## Restarting and powering off
+
+- `asta restart` restarts the machine and `asta poweroff` turns it off
+  (`asta reboot` and `asta shutdown` are the same two). Run them as root.
+  init stops every process, syncs the disks and then does it, within about
+  10 seconds. Your own session ends with it, so finish and say what you did
+  before running one.
+- There is no `reboot`, `shutdown`, `poweroff`, `halt`, `systemctl` or
+  `init 6` here. Don't write to `/proc/sysrq-trigger` either: that skips
+  the sync.
+- Most changes don't need a restart: `gen switch` puts a new generation
+  live at once. Only a new boot image does (`gen build --boot`, or an
+  upgrade that says so).
+- `svc restart NAME` restarts one service, and `asta gui stop; asta gui
+  start` the desktop.
+
 ## Commands
 
+- `asta restart`, `asta poweroff`: restart or turn off the machine (above)
 - `asta settings`, `asta set claude-root yes|no`, `asta set timezone Area/City`
 - `asta agent list`, `asta agent use NAME`: the coding agents Asta can download, and which one the console runs
 - `asta gui on|off|start|stop|status`, `asta set gui-session PROGRAM`
