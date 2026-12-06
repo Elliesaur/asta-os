@@ -23,6 +23,11 @@ registry. Software from other
 distributions, a browser for example, runs in a box beside the system and is
 never part of it.
 
+![Asta's desktop with its own terminal beside Ladybird, Firefox and Dolphin](docs/images/desktop.png)
+
+*Asta's own compositor and terminal, with Ladybird, Firefox and Dolphin running
+from worlds beside it.*
+
 The name comes from Malcolm's daemon in Philip Pullman's *The Book of Dust*.
 Asta was built with the help of a coding agent.
 
@@ -189,6 +194,11 @@ installs with `asta install /dev/vda`.
     every key and can show Asta's own programs, the coding agent's terminal
     included, so it is trusted as much as Asta itself. If it exits three times
     in a row, Asta's own desktop starts in its place.
+
+  ![KDE Plasma from an Alpine world, with Asta's terminal beside Konsole](docs/images/plasma-world.png)
+
+  *KDE Plasma from an Alpine world owning the screen. Asta's terminal is on the
+  left and Plasma's Konsole on the right: the same kernel, two systems.*
 
 ## Changing the system
 
