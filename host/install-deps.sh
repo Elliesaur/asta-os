@@ -5,12 +5,12 @@
 #   host/install-deps.sh --print  only print the package list for this system
 #
 # Supports Debian/Ubuntu (apt), Fedora (dnf) and Arch (pacman). On anything
-# else, install the equivalents of the Debian list below by hand. The
-# README's "Build machine" section explains what each package is for.
+# else, install the equivalents of the Debian list below by hand.
+# docs/BUILDING.md explains what each package is for.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-# Keep these three lists in step with each other and with the README.
+# Keep these three lists in step with each other and with docs/BUILDING.md.
 APT=(
   build-essential flex bison bc m4 perl python3 git curl ca-certificates
   xz-utils bzip2 zstd gnupg patch libelf-dev
