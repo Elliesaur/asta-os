@@ -21,7 +21,9 @@
 //!
 //! `--gui` adds just the Wayland socket: the app is a window like any other.
 //! A world made the GUI *session* (asta-world session) is trusted with more:
-//! the display and input devices (it is the compositor, so it sees every key).
+//! the display and input devices (it is the compositor, so it sees every key),
+//! and its socket is Asta's /run/wayland, so Asta's own programs are its
+//! windows as well.
 //!
 //! Downloads are checked against a pinned SHA-256 before anything is
 //! unpacked. A world's disk use isn't limited (see asta-world list).
@@ -406,8 +408,15 @@ fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     asta_sys::mount("tmpfs", &at("tmp"), "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777").map_err(|x| e("/tmp", x))?;
     asta_sys::mount("tmpfs", &at("run"), "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755").map_err(|x| e("/run", x))?;
     if access == Access::Seat {
-        // The world's own compositor makes its socket here.
+        // The world's own compositor makes its socket here, in Asta's own
+        // /run/wayland: Asta's programs outside the world (asta-term with
+        // the coding agent in it) are its windows too.
+        use std::os::unix::fs::DirBuilderExt;
+        let _ = fs::DirBuilder::new().mode(0o700).create("/run/wayland");
         fs::create_dir_all(at("run/wayland")).map_err(|x| x.to_string())?;
+        // Writable (the compositor creates its socket), unlike other binds.
+        asta_sys::mount("/run/wayland", &at("run/wayland"), "", MS_BIND, "").map_err(|x| e("/run/wayland", x))?;
+        asta_sys::mount("", &at("run/wayland"), "", MS_BIND | MS_REMOUNT | MS_NOSUID | MS_NODEV, "").map_err(|x| e("/run/wayland", x))?;
     }
     if access == Access::Gui {
         // Only the socket, read-only: the world can connect, but can't
@@ -461,6 +470,6 @@ fn session(name: &str, cmd: &[&str]) -> R<u8> {
     fs::write(&path, script).map_err(|e| format!("{}: {}", path, e))?;
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
-    println!("Made {}. Use it as the GUI:\n  asta set gui-session {}\n  asta gui stop; asta gui start", path, path);
+    println!("Made {}. Use it as the GUI:\n  asta set gui-session {}\n  asta gui stop; asta gui start\nThen, for the coding agent in a window there, from a text terminal (Ctrl+Alt+F1):\n  asta-term -- claude &", path, path);
     Ok(0)
 }

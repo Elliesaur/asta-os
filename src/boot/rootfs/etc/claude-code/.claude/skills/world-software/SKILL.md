@@ -31,6 +31,15 @@ asta set gui-session /persist/worlds/kde/session
 asta gui stop; asta gui start
 ```
 
+**Asta's own programs in that desktop, the coding agent included.** The world's compositor serves Asta's `/run/wayland`, so programs outside the world are its windows too. The agent runs on Asta, not in the world, so a terminal from the world (foot, kitty, konsole) can't start it. Use Asta's terminal, started from an Asta shell (a text terminal, Ctrl+Alt+F1, or the serial console), not from inside the world:
+
+```
+ls /run/wayland                                  # the socket's name: wayland-0 or wayland-1
+WAYLAND_DISPLAY=wayland-1 asta-term -- claude &  # the coding agent in a window (plain `asta-term &` for a shell)
+```
+
+To have it open with the desktop, add those lines to the session script (`/persist/worlds/NAME/session`, a bash script that runs on Asta) before its `exec`, after a wait for the socket: `( until [ -S /run/wayland/wayland-1 ]; do sleep 1; done; WAYLAND_DISPLAY=wayland-1 asta-term -- claude ) &`. Worlds made before this (asta-world older than 155) kept the socket private: restart the GUI after upgrading.
+
 A session world is trusted with more than an app: it gets the display and input devices (it is the compositor, so it sees every key). KWin also needs a seat manager (start `seatd` in the world first, e.g. make the session script run `seatd -g video &` before Plasma) and software rendering (mesa's llvmpipe). It is slow without KVM. To go back: `asta set gui-session /asta/asta-compositor`.
 
 Limits today: no user namespaces (the kernel has them off), so a world's root is root over the world's files; a world's disk use isn't capped; worlds aren't in the capability diff yet. A KDE session is a recipe, untested here: if KWin needs a capability a world doesn't keep, say so rather than loosening the sandbox. Only install software the person asked for.

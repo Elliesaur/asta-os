@@ -14,7 +14,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from upgrade_kit import Kit, FIRST_BOOT
 
 k = Kit("world-direct")
-EXPECTED = 13
+EXPECTED = 14
 
 
 def ask(request):
@@ -47,6 +47,11 @@ try:
     ]:
         got = ask(request)
         k.check(what, got == want, f"got {got}, wanted {want}")
+    # A session world's compositor serves Asta's /run/wayland, so Asta's own
+    # programs (asta-term with the coding agent) can be its windows.
+    k.run("asta-world seat-run alp -- sh -c 'echo made-in-the-world > /run/wayland/from-world'")
+    out, _ = k.run("cat /run/wayland/from-world")
+    k.check("a session world's Wayland directory is Asta's", "made-in-the-world" in out, out)
     # Restart and power off, asked of init: QEMU runs with -no-reboot, so both end it.
     for n, command in [(2, "asta restart"), (3, "asta poweroff")]:
         try:
