@@ -19,7 +19,9 @@ fails its checks or never starts, the previous version comes back by itself.
 Asta runs in a virtual machine (QEMU/KVM). It takes signed upgrades without
 losing the changes made on it. It is built from pinned source: its own programs
 depend only on the Rust standard library, and nothing is fetched from a language
-registry.
+registry. Software from other
+distributions, a browser for example, runs in a box beside the system and is
+never part of it.
 
 The name comes from Malcolm's daemon in Philip Pullman's *The Book of Dust*.
 Asta was built with the help of a coding agent.
@@ -56,6 +58,17 @@ weaker source, and 2 (dosfstools, elfutils) could not be confirmed at all.
 A good signature shows the file is the one upstream released. It doesn't show
 the release was free of flaws, and the builds haven't been shown to be
 reproducible bit for bit.
+
+All of this is about the system itself, which has no packages. Software you
+add from a distribution is a different matter: a world (`asta-world`) installs
+Alpine's or Debian's packages with their own package manager, checked by that
+distribution's signatures and not by hashes pinned here. Only the root image a
+world starts from is pinned. A Firefox world is about a gigabyte and several
+hundred packages. What Asta does about them is keep them in a box beside the
+system: a world has its own namespaces, reaches the network only over HTTPS to
+public sites, gets the display socket and nothing else of the screen, and runs
+its GUI programs as an ordinary user. A world's desktop that is made to own the
+screen is the exception, and is trusted as much as Asta itself.
 
 What a running VM depends on:
 
@@ -156,10 +169,14 @@ installs with `asta install /dev/vda`.
   `asta-world run NAME -- apk add ...`, runs Alpine's software in its own
   namespaces. `asta-world create debian NAME` makes a Debian one, for
   software that ships as a `.deb` or needs glibc (`apt` works in it).
+  Nothing updates a world by itself: `asta-world upgrade` runs each
+  distribution's own upgrade.
   A world's only network is HTTPS to public sites. Add `--user` to run a
   program as an ordinary user of the world and not its root, as a browser
   should be. The kernel has seccomp and Landlock, so Firefox's and
-  Ladybird's own sandboxes are on. Its GUI programs can reach the screen
+  Ladybird's seccomp sandboxing is on (checked: every helper process runs
+  under a filter). User namespaces are off, so the layer of Firefox's
+  sandbox that needs them is not. Its GUI programs can reach the screen
   three ways:
   - **A window on Asta's desktop** (`asta-world run NAME --gui -- firefox`).
     The world gets only the display socket. Firefox, Ladybird, Dolphin, foot

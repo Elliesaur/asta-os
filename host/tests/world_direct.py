@@ -14,7 +14,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from upgrade_kit import Kit, FIRST_BOOT
 
 k = Kit("world-direct")
-EXPECTED = 18
+EXPECTED = 19
 
 
 def ask(request):
@@ -51,6 +51,8 @@ try:
     k.check("a Debian world is created", code == 0 and "world deb ready" in out, out)
     out, code = k.run("asta-world run deb -- apt-get update", timeout=600)
     k.check("apt reaches Debian's repositories from inside it", code == 0 and "Reading package lists" in out, out)
+    out, code = k.run("asta-world upgrade", timeout=900)
+    k.check("asta-world upgrade runs each world's own upgrade", code == 0 and "upgrading world alp" in out and "upgrading world deb" in out, out)
     out, _ = k.run("asta-world run deb --user -- sh -c 'id -u; echo home=$HOME; touch /root/no 2>&1 | head -n 1; grep Seccomp: /proc/self/status'")
     k.check("--user runs as an ordinary user of the world", "1000" in out and "home=/home/user" in out and "denied" in out, out)
     k.check("the kernel has seccomp", "Seccomp:" in out, out)

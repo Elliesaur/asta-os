@@ -2,9 +2,10 @@
 //!
 //!   asta-world create alpine NAME [--version V --sha256 HASH] [--mirror URL]
 //!   asta-world create debian NAME    (for software that needs glibc, or ships only as .deb)
-//!   asta-world run NAME [--gui] [--user] -- PROGRAM [ARGS]   (e.g. -- apk add foot)
+//!   asta-world run NAME [--gui] [--user|--root] -- PROGRAM [ARGS]   (e.g. -- apk add foot)
 //!   asta-world seat-run NAME -- PROGRAM [ARGS]       a compositor (what session scripts run)
 //!   asta-world session NAME -- PROGRAM [ARGS]       make NAME's program the GUI session
+//!   asta-world upgrade [NAME]      the distribution's own updates, in one world or all
 //!   asta-world list | delete NAME
 //!
 //! A world is a distribution's root filesystem in /persist/worlds/NAME/root.
@@ -21,12 +22,16 @@
 //!   /persist is nosuid,nodev, so nothing planted in a world gains anything.
 //!
 //! `--user` runs the program as an ordinary user of the world (uid 1000, home
-//! /home/user) and not its root: the way to run a browser, so that a page
-//! which breaks out of the browser's own sandbox isn't root over the world.
+//! /home/user) and not its root, so that a page which breaks out of a
+//! browser's own sandbox isn't root over the world. With `--gui` that is the
+//! default (`--root` for the exception); without it, root is, since that is
+//! how packages are installed.
 //!
 //! `--gui` adds just the Wayland socket: the app is a window like any other.
 //! A world made the GUI *session* (asta-world session) is trusted with more:
-//! the display and input devices (it is the compositor, so it sees every key),
+//! the display and input devices, the virtual terminals and a writable /sys
+//! (udev and a seat manager need them; it is the compositor, so it sees
+//! every key),
 //! and its socket is Asta's /run/wayland, so Asta's own programs are its
 //! windows as well.
 //!
@@ -98,11 +103,13 @@ fn dispatch(args: &[String]) -> R<u8> {
         ["create", "alpine", name, ..] => create_alpine(name, args),
         ["create", "debian", name] => create_debian(name),
         ["delete", name] => delete(name),
-        ["run", name, opts @ ..] if !cmd.is_empty() && !opts.contains(&"--seat") => run(name, Access::from_opts(opts), opts.contains(&"--user"), cmd),
+        ["upgrade"] => upgrade(None),
+        ["upgrade", name] => upgrade(Some(name)),
+        ["run", name, opts @ ..] if !cmd.is_empty() && !opts.contains(&"--seat") => run(name, Access::from_opts(opts), as_user(opts), cmd),
         ["seat-run", name] if !cmd.is_empty() => run(name, Access::Seat, false, cmd),
         ["enter", name, opts @ ..] if !cmd.is_empty() => enter(name, Access::from_opts(opts), opts.contains(&"--user"), cmd),
         ["session", name] if !cmd.is_empty() => session(name, cmd),
-        _ => Err("usage: asta-world create alpine|debian NAME | run NAME [--gui] [--user] -- PROGRAM [ARGS] | seat-run NAME -- COMPOSITOR | session NAME -- PROGRAM [ARGS] | list | delete NAME".into()),
+        _ => Err("usage: asta-world create alpine|debian NAME | run NAME [--gui] [--user|--root] -- PROGRAM [ARGS] | seat-run NAME -- COMPOSITOR | session NAME -- PROGRAM [ARGS] | upgrade [NAME] | list | delete NAME".into()),
     }
 }
 
@@ -113,6 +120,39 @@ fn tool(program: &str, args: &[&str]) -> R<()> {
     } else {
         Err(format!("{} failed: {}{}", program, String::from_utf8_lossy(&out.stdout).trim(), String::from_utf8_lossy(&out.stderr).trim()))
     }
+}
+
+/// Bring a world's packages up to date with its distribution's own package
+/// manager (nothing else updates what is inside a world). Software that was
+/// installed from a single downloaded package, outside the distribution's
+/// repositories, is not covered: that needs its vendor's repository, or
+/// installing the newer package by hand.
+fn upgrade(only: Option<&str>) -> R<u8> {
+    let mut names: Vec<String> = match only {
+        Some(n) => vec![n.to_string()],
+        None => fs::read_dir(WORLDS).map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| valid_name(n)).collect()).unwrap_or_default(),
+    };
+    names.sort();
+    let mut worst = 0;
+    for name in names {
+        root_of(&name)?;
+        let about = fs::read_to_string(format!("{}/{}/world.conf", WORLDS, name)).unwrap_or_default();
+        let script = match about.split_whitespace().next() {
+            Some("alpine") => "apk upgrade --no-progress",
+            Some("debian") => "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade",
+            _ => {
+                eprintln!("asta-world: {} isn't a world made here (no world.conf): upgrade it with its own tools", name);
+                continue;
+            }
+        };
+        println!("== upgrading world {}", name);
+        let status = Command::new("/proc/self/exe").args(["run", &name, "--", "/bin/sh", "-c", script]).status().map_err(|e| e.to_string())?;
+        if !status.success() {
+            eprintln!("asta-world: upgrading {} failed", name);
+            worst = 1;
+        }
+    }
+    Ok(worst)
 }
 
 fn list() -> R<u8> {
@@ -264,6 +304,12 @@ fn egress_addr() -> Option<String> {
     Some(p.trim_start_matches("http://").trim_end_matches('/').to_string())
 }
 
+/// Whether a `run` is as the world's ordinary user: asked for, or a GUI
+/// program that wasn't asked to be root.
+fn as_user(opts: &[&str]) -> bool {
+    opts.contains(&"--user") || opts.contains(&"--gui") && !opts.contains(&"--root")
+}
+
 /// Copy one tunnel both ways until either side closes.
 pub(crate) fn splice(a: std::net::TcpStream, b: std::net::TcpStream) {
     let (Ok(a2), Ok(b2)) = (a.try_clone(), b.try_clone()) else { return };
@@ -361,6 +407,15 @@ fn run(name: &str, access: Access, user: bool, cmd: &[&str]) -> R<u8> {
     asta_sys::set_interface_up(probe.as_fd(), "lo", true).map_err(|x| e("loopback", x))?;
     let listener = std::net::TcpListener::bind("127.0.0.1:3128").map_err(|x| format!("relay: {}", x))?;
     let _ = tx.send(listener);
+    if access == Access::Seat {
+        // A terminal of its own to draw on, as Asta's compositor takes one:
+        // the world's seat manager finds it shown and free.
+        if let Ok(tty0) = fs::OpenOptions::new().read(true).write(true).open("/dev/tty0") {
+            if let Ok(n) = asta_sys::vt_free(tty0.as_fd()) {
+                let _ = asta_sys::vt_switch(tty0.as_fd(), n);
+            }
+        }
+    }
     let status = Command::new("/proc/self/exe").arg("enter").arg(name).arg(access.flag()).args(user.then_some("--user")).arg("--").args(cmd).status().map_err(|x| format!("entering world {}: {}", name, x))?;
     drop(lock);
     Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(1))
@@ -388,7 +443,7 @@ const KEPT_CAPS: &[u32] = &[
 /// devices still work; their permissions can't be changed).
 const DEVICES: &[&str] = &["null", "zero", "full", "random", "urandom", "tty"];
 /// And a GUI session world: the display and input devices.
-const SEAT_DEVICES: &[&str] = &["dri", "input", "fb0"];
+const SEAT_DEVICES: &[&str] = &["dri", "input", "fb0", "tty0", "tty1", "tty2", "tty3", "tty4", "tty5", "tty6", "tty7", "tty8", "tty9", "tty10", "tty11", "tty12"];
 
 /// Inside the new namespaces, as their PID 1: build the world's view of
 /// the system, lock it down, and become the program.
@@ -429,7 +484,14 @@ fn enter(name: &str, access: Access, user: bool, cmd: &[&str]) -> R<u8> {
     }
     // /sys read-only, without the firmware tables (QEMU's fw_cfg holds this
     // VM's keyproxy secret).
-    bind("/sys", &at("sys"), MS_NODEV | MS_NOEXEC)?;
+    if access == Access::Seat {
+        // Writable: udev asks the kernel to announce its devices again
+        // (udevadm trigger), which is how libinput finds the keyboard.
+        asta_sys::mount("/sys", &at("sys"), "", MS_BIND, "").map_err(|x| e("/sys", x))?;
+        asta_sys::mount("", &at("sys"), "", MS_BIND | MS_REMOUNT | MS_NOSUID | MS_NODEV | MS_NOEXEC, "").map_err(|x| e("/sys", x))?;
+    } else {
+        bind("/sys", &at("sys"), MS_NODEV | MS_NOEXEC)?;
+    }
     if fs::metadata(at("sys/firmware")).is_ok() {
         asta_sys::mount("tmpfs", &at("sys/firmware"), "tmpfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=4k,mode=0555").map_err(|x| e("/sys/firmware", x))?;
     }
@@ -492,11 +554,24 @@ fn enter(name: &str, access: Access, user: bool, cmd: &[&str]) -> R<u8> {
             fs::create_dir(at("home/user")).map_err(|x| format!("/home/user: {}", x))?;
             std::os::unix::fs::chown(at("home/user"), Some(USER_ID), Some(USER_ID)).map_err(|x| x.to_string())?;
         }
+        // Programs look the user up by number (D-Bus refuses to start
+        // otherwise): give it a name, unless the world already has one.
+        for (file, line) in [("etc/passwd", "user:x:1000:1000:user:/home/user:/bin/sh\n"), ("etc/group", "user:x:1000:\n")] {
+            let path = at(file);
+            let plain = fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
+            let text = fs::read_to_string(&path).unwrap_or_default();
+            if plain && !text.lines().any(|l| l.split(':').nth(2) == Some("1000")) {
+                let sep = if text.ends_with('\n') || text.is_empty() { "" } else { "\n" };
+                fs::write(&path, format!("{}{}{}", text, sep, line)).map_err(|x| format!("/{}: {}", file, x))?;
+            }
+        }
     }
     std::os::unix::fs::chroot(&root).map_err(|x| format!("chroot: {}", x))?;
     std::env::set_current_dir("/").map_err(|x| x.to_string())?;
     for cap in 0..=last_cap.min(63) {
-        if KEPT_CAPS.contains(&cap) {
+        // A session world's seat manager takes the terminal's keyboard and
+        // screen from the text console (SYS_TTY_CONFIG); no other world may.
+        if KEPT_CAPS.contains(&cap) || access == Access::Seat && cap == 26 {
             continue;
         }
         // A capability this kernel doesn't know (EINVAL) can't be held anyway.

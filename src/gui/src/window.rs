@@ -39,7 +39,9 @@ const POINTER: u32 = 11;
 const KEYBOARD: u32 = 12;
 const DATA_MANAGER: u32 = 13;
 const DATA_DEVICE: u32 = 14;
-const FIRST_FREE: u32 = 20;
+/// Ids are handed out in order with no gaps, as libwayland's servers (sway,
+/// KWin) insist: the constants above are in the order their objects are made.
+const FIRST_FREE: u32 = 15;
 
 /// Text types, best first (what Asta's compositor and other apps use).
 const TEXT_TYPES: &[&str] = &["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"];
@@ -129,17 +131,19 @@ impl Window {
             let name = need(iface)?;
             w.conn.send(Out::new(REGISTRY, 0).uint(name).string(iface).uint(version).uint(id)).map_err(e)?;
         }
+        w.conn.send(Out::new(COMPOSITOR, 0).uint(SURFACE)).map_err(e)?;
+        w.conn.send(Out::new(WM, 2).uint(XDG_SURFACE).object(SURFACE)).map_err(e)?;
+        w.conn.send(Out::new(XDG_SURFACE, 1).uint(TOPLEVEL)).map_err(e)?;
+        w.conn.send(Out::new(SEAT, 0).uint(POINTER)).map_err(e)?;
+        w.conn.send(Out::new(SEAT, 1).uint(KEYBOARD)).map_err(e)?;
         // The clipboard, if the compositor has one (an older one may not).
         if let Some(name) = globals.get("wl_data_device_manager") {
             w.conn.send(Out::new(REGISTRY, 0).uint(*name).string("wl_data_device_manager").uint(1).uint(DATA_MANAGER)).map_err(e)?;
             w.conn.send(Out::new(DATA_MANAGER, 1).uint(DATA_DEVICE).object(SEAT)).map_err(e)?;
             w.clipboard = true;
+        } else {
+            w.next_id = DATA_MANAGER;
         }
-        w.conn.send(Out::new(SEAT, 0).uint(POINTER)).map_err(e)?;
-        w.conn.send(Out::new(SEAT, 1).uint(KEYBOARD)).map_err(e)?;
-        w.conn.send(Out::new(COMPOSITOR, 0).uint(SURFACE)).map_err(e)?;
-        w.conn.send(Out::new(WM, 2).uint(XDG_SURFACE).object(SURFACE)).map_err(e)?;
-        w.conn.send(Out::new(XDG_SURFACE, 1).uint(TOPLEVEL)).map_err(e)?;
         w.conn.send(Out::new(TOPLEVEL, 2).string(title)).map_err(e)?;
         w.conn.send(Out::new(TOPLEVEL, 3).string(app_id)).map_err(e)?;
         w.conn.send(Out::new(SURFACE, 6)).map_err(e)?;
