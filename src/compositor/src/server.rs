@@ -3,10 +3,13 @@
 //! Supported: wl_display, wl_registry, wl_callback, wl_compositor (v4),
 //! wl_surface, wl_region, wl_shm (v1, ARGB8888/XRGB8888), wl_shm_pool,
 //! wl_buffer, wl_output (v2), wl_seat (v5) with wl_pointer and wl_keyboard,
-//! xdg_wm_base (v2), xdg_surface, xdg_toplevel, xdg_positioner (accepted,
-//! unused), and the clipboard: wl_data_device_manager (v3; selection only, no
-//! drag and drop). Anything malformed ends that client's connection, never
-//! the compositor.
+//! wl_subcompositor (subsurfaces: drawn above their parent, changes applied
+//! at once), xdg_wm_base (v2), xdg_surface, xdg_toplevel (maximized and
+//! fullscreen included), xdg_positioner and xdg_popup (menus, tooltips),
+//! zxdg_decoration_manager_v1 (always server-side: Asta draws the frames),
+//! and the clipboard: wl_data_device_manager (v3; selection only, no drag
+//! and drop). Anything malformed ends that client's connection, never the
+//! compositor.
 //!
 //! The clipboard's selection is a client's data source, or the host's (the
 //! SPICE agent in spice.rs: fetched from the host only when someone pastes).
@@ -16,8 +19,11 @@
 //! guest copy is offered to the host only if the focused window made it,
 //! just after a key or click. Programs without a window (`asta clip`) share
 //! only inside the VM.
-//! Every client's data devices hear about selection changes, not only the
-//! focused one's, so command-line tools (`asta clip`) work without a window.
+//! A data device from a version 1 manager (Asta's own programs, `asta clip`
+//! among them, which has no window) hears the selection at once and at every
+//! change. Newer ones (other toolkits) hear it when their window has the
+//! keyboard, as on other compositors: Qt crashes on one that arrives while
+//! it is still starting.
 //!
 //! Client pixels are copied out of their shared memory with pread, never
 //! mapped: a client that shrinks its file can't crash us (no SIGBUS).
@@ -33,7 +39,9 @@ use std::rc::Rc;
 use std::time::Instant;
 use wayland_wire::{Connection, Message, Out, WireError};
 
-const MAX_POOL: i64 = 256 * 1024 * 1024;
+/// A pool is the client's own file, read from and never mapped or copied
+/// whole, so its size costs nothing here (foot makes very large ones).
+const MAX_POOL: i64 = i32::MAX as i64;
 const MAX_SIZE: i32 = 8192;
 const MAX_OBJECTS: usize = 10_000;
 /// Most pixels one client's surfaces may hold together (64 MB: two 4K
@@ -60,6 +68,11 @@ enum Obj {
     XdgSurface { surface: u32 },
     Toplevel { surface: u32 },
     Positioner,
+    Popup { surface: u32 },
+    Subcompositor,
+    Subsurface { surface: u32 },
+    DecorationManager,
+    Decoration,
     Callback,
     DataDeviceManager,
     DataSource,
@@ -95,6 +108,62 @@ pub enum ToHost {
 /// Server-side object ids start here (wl_display's rule).
 const SERVER_IDS: u32 = 0xff00_0000;
 
+/// What an xdg_positioner says about where a popup goes.
+#[derive(Clone, Copy, Default)]
+struct Positioner {
+    size: (i32, i32),
+    anchor_rect: (i32, i32, i32, i32),
+    anchor: u32,
+    gravity: u32,
+    offset: (i32, i32),
+}
+
+impl Positioner {
+    /// The popup's top-left, relative to its parent's window geometry.
+    fn place(&self) -> (i32, i32) {
+        let (ax, ay, aw, ah) = self.anchor_rect;
+        // Enum values: 1 top, 2 bottom, 3 left, 4 right, 5 top-left,
+        // 6 bottom-left, 7 top-right, 8 bottom-right; 0 is the middle.
+        let left = |v: u32| matches!(v, 3 | 5 | 6);
+        let right = |v: u32| matches!(v, 4 | 7 | 8);
+        let top = |v: u32| matches!(v, 1 | 5 | 7);
+        let bottom = |v: u32| matches!(v, 2 | 6 | 8);
+        let px = if left(self.anchor) { ax } else if right(self.anchor) { ax.saturating_add(aw) } else { ax.saturating_add(aw / 2) };
+        let py = if top(self.anchor) { ay } else if bottom(self.anchor) { ay.saturating_add(ah) } else { ay.saturating_add(ah / 2) };
+        let (w, h) = self.size;
+        let x = if left(self.gravity) { px.saturating_sub(w) } else if right(self.gravity) { px } else { px.saturating_sub(w / 2) };
+        let y = if top(self.gravity) { py.saturating_sub(h) } else if bottom(self.gravity) { py } else { py.saturating_sub(h / 2) };
+        (x.saturating_add(self.offset.0), y.saturating_add(self.offset.1))
+    }
+}
+
+/// A popup (a menu, a tooltip): a surface placed relative to its parent.
+struct Popup {
+    client: u64,
+    surface: u32,
+    parent: u32,
+    object: u32,
+    /// Relative to the parent's window geometry.
+    x: i32,
+    y: i32,
+    /// It asked for the pointer: a click anywhere else dismisses it.
+    grab: bool,
+    mapped: bool,
+}
+
+/// How a window fills the screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Normal,
+    /// The whole screen under its title bar.
+    Maximized,
+    /// The whole screen, no frame.
+    Fullscreen,
+}
+
+/// How deep subsurfaces and popups may nest.
+const MAX_DEPTH: u32 = 16;
+
 #[derive(Default)]
 struct SurfaceState {
     pending_buffer: Option<Option<u32>>,
@@ -106,6 +175,18 @@ struct SurfaceState {
     frames: Vec<u32>,
     toplevel: Option<u32>,
     xdg_surface: Option<u32>,
+    /// A subsurface's parent, and where it sits in it.
+    parent: Option<u32>,
+    sub_pos: (i32, i32),
+    /// Subsurfaces, bottom to top (all above this surface).
+    children: Vec<u32>,
+    /// xdg_surface.set_window_geometry: the part that is the window
+    /// (popups are placed relative to it).
+    geometry: Option<(i32, i32, i32, i32)>,
+    /// wl_surface.set_input_region: where the pointer counts as being on
+    /// this surface (None: all of it). Firefox draws its page on a
+    /// subsurface with an empty one, so input goes to the window under it.
+    input: Option<Vec<(i32, i32, i32, i32)>>,
 }
 
 pub struct Client {
@@ -118,6 +199,12 @@ pub struct Client {
     data_devices: Vec<u32>,
     /// Each data source's MIME types.
     sources: HashMap<u32, Vec<String>>,
+    positioners: HashMap<u32, Positioner>,
+    /// Each wl_region's rectangles (what was added; subtractions are ignored).
+    regions: HashMap<u32, Vec<(i32, i32, i32, i32)>>,
+    /// The version each seat, pointer, keyboard and output was bound at:
+    /// later events must not reach an older one.
+    versions: HashMap<u32, u32>,
     next_server_id: u32,
     alive: bool,
 }
@@ -134,6 +221,10 @@ pub struct Window {
     /// The client's size limits (xdg_toplevel.set_min_size/set_max_size; 0: none).
     pub min: (i32, i32),
     pub max: (i32, i32),
+    pub app_id: String,
+    pub mode: Mode,
+    /// Where it was and how big, before it filled the screen.
+    restore: (i32, i32, i32, i32),
 }
 
 /// A window being resized: which edges, and where the window and the
@@ -150,6 +241,8 @@ struct Resize {
 }
 
 /// xdg_toplevel states.
+const STATE_MAXIMIZED: u32 = 1;
+const STATE_FULLSCREEN: u32 = 2;
 const STATE_RESIZING: u32 = 3;
 const STATE_ACTIVATED: u32 = 4;
 
@@ -157,6 +250,9 @@ pub struct Server {
     pub clients: HashMap<u64, Client>,
     next_client: u64,
     pub windows: Vec<Window>, // bottom to top
+    popups: Vec<Popup>,       // bottom to top, above every window
+    /// The last press on a title bar (a second one soon after maximizes).
+    title_click: Option<(u64, u32, Instant)>,
     pub damage: Rect,
     serial: u32,
     started: Instant,
@@ -186,7 +282,7 @@ pub struct Server {
     pub to_host: Vec<ToHost>,
 }
 
-const GLOBALS: &[(u32, &str, u32)] = &[(1, "wl_compositor", 4), (2, "wl_shm", 1), (3, "wl_seat", 5), (4, "wl_output", 2), (5, "xdg_wm_base", 2), (6, "wl_data_device_manager", 3)];
+const GLOBALS: &[(u32, &str, u32)] = &[(1, "wl_compositor", 4), (2, "wl_shm", 1), (3, "wl_seat", 5), (4, "wl_output", 2), (5, "xdg_wm_base", 2), (6, "wl_data_device_manager", 3), (7, "wl_subcompositor", 1), (8, "zxdg_decoration_manager_v1", 1)];
 
 fn err(code: u32, msg: &str) -> WireError {
     WireError::Io(format!("protocol error {}: {}", code, msg))
@@ -198,6 +294,8 @@ impl Server {
             clients: HashMap::new(),
             next_client: 1,
             windows: Vec::new(),
+            popups: Vec::new(),
+            title_click: None,
             damage: Rect { x: 0, y: 0, w: screen_w, h: screen_h },
             serial: 1,
             started: Instant::now(),
@@ -235,7 +333,7 @@ impl Server {
         self.next_client = self.next_client.wrapping_add(1);
         let mut objects = HashMap::new();
         objects.insert(1, Obj::Display);
-        self.clients.insert(id, Client { conn: Connection::new(stream), objects, surfaces: HashMap::new(), pointers: Vec::new(), keyboards: Vec::new(), outputs: Vec::new(), data_devices: Vec::new(), sources: HashMap::new(), next_server_id: SERVER_IDS, alive: true });
+        self.clients.insert(id, Client { conn: Connection::new(stream), objects, surfaces: HashMap::new(), pointers: Vec::new(), keyboards: Vec::new(), outputs: Vec::new(), data_devices: Vec::new(), sources: HashMap::new(), positioners: HashMap::new(), regions: HashMap::new(), versions: HashMap::new(), next_server_id: SERVER_IDS, alive: true });
         id
     }
 
@@ -316,6 +414,10 @@ impl Server {
             self.damage = self.damage.union(b);
         }
         self.windows.retain(|w| w.client != cid);
+        if self.popups.iter().any(|p| p.client == cid) {
+            self.popups.retain(|p| p.client != cid);
+            self.damage_all();
+        }
         if self.windows.len() != before {
             self.focus_top();
         }
@@ -396,9 +498,25 @@ impl Server {
             (Obj::Compositor, 1) => {
                 let id = m.uint()?;
                 self.new_object(cid, id, Obj::Region)?;
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.regions.insert(id, Vec::new());
+                }
             }
             (Obj::Surface, op) => self.surface_request(cid, m.object, op, &mut m)?,
-            (Obj::Region, 0) => self.destroy(cid, m.object),
+            (Obj::Region, 0) => {
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.regions.remove(&m.object);
+                }
+                self.destroy(cid, m.object);
+            }
+            (Obj::Region, 1) => {
+                let r = (m.int()?, m.int()?, m.int()?, m.int()?);
+                if let Some(rects) = self.clients.get_mut(&cid).and_then(|c| c.regions.get_mut(&m.object)) {
+                    if rects.len() < 256 {
+                        rects.push(r);
+                    }
+                }
+            }
             (Obj::Region, _) => {}
             (Obj::Shm, 0) => {
                 let id = m.uint()?;
@@ -438,13 +556,17 @@ impl Server {
                 self.new_object(cid, id, Obj::Pointer)?;
                 if let Some(c) = self.clients.get_mut(&cid) {
                     c.pointers.push(id);
+                    let v = c.versions.get(&m.object).copied().unwrap_or(1);
+                    c.versions.insert(id, v);
                 }
             }
             (Obj::Seat, 1) => {
                 let id = m.uint()?;
                 self.new_object(cid, id, Obj::Keyboard)?;
+                let mut seat_version = 1;
                 if let Some(c) = self.clients.get_mut(&cid) {
                     c.keyboards.push(id);
+                    seat_version = c.versions.get(&m.object).copied().unwrap_or(1);
                 }
                 // Asta's apps read evdev key codes directly (no keymap). Apps
                 // from other distributions want an XKB keymap: if one has been
@@ -462,7 +584,9 @@ impl Server {
                 };
                 if let Some(c) = self.clients.get_mut(&cid) {
                     c.conn.send_with_fd(Out::new(id, 0).uint(format).uint(size), fd)?;
-                    let _ = c.conn.send(Out::new(id, 5).int(25).int(500)); // repeat_info
+                    if seat_version >= 4 {
+                        let _ = c.conn.send(Out::new(id, 5).int(25).int(500)); // repeat_info
+                    }
                 }
             }
             (Obj::Seat, 2) => return Err(err(0, "no touch")),
@@ -478,6 +602,9 @@ impl Server {
             (Obj::WmBase, 1) => {
                 let id = m.uint()?;
                 self.new_object(cid, id, Obj::Positioner)?;
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.positioners.insert(id, Positioner::default());
+                }
             }
             (Obj::WmBase, 2) => {
                 let id = m.uint()?;
@@ -492,9 +619,35 @@ impl Server {
                 }
             }
             (Obj::WmBase, 3) => {} // pong
-            (Obj::Positioner, 0) => self.destroy(cid, m.object),
-            (Obj::Positioner, _) => {}
-            (Obj::XdgSurface { .. }, 0) => self.destroy(cid, m.object),
+            (Obj::Positioner, 0) => {
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.positioners.remove(&m.object);
+                }
+                self.destroy(cid, m.object);
+            }
+            (Obj::Positioner, op) => {
+                let lim = |v: i32| v.clamp(-MAX_SIZE, MAX_SIZE);
+                let mut p = self.clients.get(&cid).and_then(|c| c.positioners.get(&m.object)).copied().unwrap_or_default();
+                match op {
+                    1 => p.size = (lim(m.int()?).max(1), lim(m.int()?).max(1)),
+                    2 => p.anchor_rect = (lim(m.int()?), lim(m.int()?), lim(m.int()?).max(0), lim(m.int()?).max(0)),
+                    3 => p.anchor = m.uint()?,
+                    4 => p.gravity = m.uint()?,
+                    6 => p.offset = (lim(m.int()?), lim(m.int()?)),
+                    _ => {} // constraint adjustment: popups always slide onto the screen
+                }
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.positioners.insert(m.object, p);
+                }
+            }
+            (Obj::XdgSurface { surface }, 0) => {
+                self.remove_popups_of(cid, surface);
+                if let Some(s) = self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&surface)) {
+                    s.xdg_surface = None;
+                    s.geometry = None;
+                }
+                self.destroy(cid, m.object);
+            }
             (Obj::XdgSurface { surface }, 1) => {
                 let id = m.uint()?;
                 self.new_object(cid, id, Obj::Toplevel { surface })?;
@@ -502,14 +655,121 @@ impl Server {
                     s.toplevel = Some(id);
                 }
                 let (x, y) = self.policy.place((self.screen_w, self.screen_h));
-                self.windows.push(Window { client: cid, surface, toplevel: id, title: String::new(), x, y, mapped: false, min: (0, 0), max: (0, 0) });
+                self.windows.push(Window { client: cid, surface, toplevel: id, title: String::new(), x, y, mapped: false, min: (0, 0), max: (0, 0), app_id: String::new(), mode: Mode::Normal, restore: (0, 0, 0, 0) });
                 // Let the client choose its size; then ask it to show.
                 let serial = self.serial();
                 self.send(cid, Out::new(id, 0).int(0).int(0).array(&[]));
                 self.send(cid, Out::new(m.object, 0).uint(serial));
             }
-            (Obj::XdgSurface { .. }, 2) => return Err(err(0, "popups aren't supported yet")),
-            (Obj::XdgSurface { .. }, _) => {} // window geometry, ack_configure
+            (Obj::XdgSurface { surface }, 2) => {
+                let (id, parent, positioner) = (m.uint()?, m.object()?, m.object()?);
+                let parent = match self.clients.get(&cid).and_then(|c| c.objects.get(&parent)) {
+                    Some(Obj::XdgSurface { surface }) => *surface,
+                    _ => return Err(err(0, "a popup needs a parent xdg_surface")),
+                };
+                let p = self.clients.get(&cid).and_then(|c| c.positioners.get(&positioner)).copied().ok_or_else(|| err(0, "no such positioner"))?;
+                if self.popups.iter().filter(|q| q.client == cid).count() >= 32 {
+                    return Err(err(2, "too many popups"));
+                }
+                self.new_object(cid, id, Obj::Popup { surface })?;
+                let (mut x, mut y) = p.place();
+                // Slide it onto the screen where its parent is known.
+                if let Some((ox, oy)) = self.geometry_origin(cid, parent) {
+                    let (sw, sh) = (i32::try_from(self.screen_w).unwrap_or(i32::MAX), i32::try_from(self.screen_h).unwrap_or(i32::MAX));
+                    let fit = |at: i32, size: i32, room: i32| at.min(room.saturating_sub(size)).max(0);
+                    x = fit(ox.saturating_add(x), p.size.0, sw).saturating_sub(ox);
+                    y = fit(oy.saturating_add(y), p.size.1, sh).saturating_sub(oy);
+                }
+                self.popups.push(Popup { client: cid, surface, parent, object: id, x, y, grab: false, mapped: false });
+                let serial = self.serial();
+                self.send(cid, Out::new(id, 0).int(x).int(y).int(p.size.0).int(p.size.1));
+                self.send(cid, Out::new(m.object, 0).uint(serial));
+            }
+            (Obj::XdgSurface { surface }, 3) => {
+                let g = (m.int()?.clamp(-MAX_SIZE, MAX_SIZE), m.int()?.clamp(-MAX_SIZE, MAX_SIZE), m.int()?.clamp(1, MAX_SIZE), m.int()?.clamp(1, MAX_SIZE));
+                if let Some(s) = self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&surface)) {
+                    s.geometry = Some(g);
+                }
+            }
+            (Obj::XdgSurface { .. }, _) => {} // ack_configure
+            (Obj::Popup { surface }, 0) => {
+                self.remove_popups_of(cid, surface);
+                self.popups.retain(|p| !(p.client == cid && p.surface == surface));
+                self.damage_all();
+                self.destroy(cid, m.object);
+            }
+            (Obj::Popup { surface }, 1) => {
+                if let Some(p) = self.popups.iter_mut().find(|p| p.client == cid && p.surface == surface) {
+                    p.grab = true;
+                }
+            }
+            (Obj::Popup { .. }, _) => {}
+            (Obj::Subcompositor, 0) => self.destroy(cid, m.object),
+            (Obj::Subcompositor, 1) => {
+                let (id, surface, parent) = (m.uint()?, m.object()?, m.object()?);
+                let c = self.clients.get(&cid).ok_or(WireError::Truncated)?;
+                let (Some(s), true) = (c.surfaces.get(&surface), c.surfaces.contains_key(&parent)) else { return Err(err(0, "no such surface")) };
+                if s.parent.is_some() || s.toplevel.is_some() || s.xdg_surface.is_some() {
+                    return Err(err(0, "the surface already has a role"));
+                }
+                // The parent's own parents must not lead back to this surface.
+                let (mut up, mut depth) = (Some(parent), 0u32);
+                while let Some(at) = up {
+                    if at == surface || depth > MAX_DEPTH {
+                        return Err(err(0, "a subsurface can't be its own ancestor"));
+                    }
+                    up = c.surfaces.get(&at).and_then(|s| s.parent);
+                    depth = depth.saturating_add(1);
+                }
+                self.new_object(cid, id, Obj::Subsurface { surface })?;
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    if let Some(p) = c.surfaces.get_mut(&parent) {
+                        if p.children.len() >= 64 {
+                            return Err(err(2, "too many subsurfaces"));
+                        }
+                        p.children.push(surface);
+                    }
+                    if let Some(s) = c.surfaces.get_mut(&surface) {
+                        s.parent = Some(parent);
+                    }
+                }
+            }
+            (Obj::Subsurface { surface }, 0) => {
+                self.detach_subsurface(cid, surface);
+                self.destroy(cid, m.object);
+            }
+            (Obj::Subsurface { surface }, 1) => {
+                let pos = (m.int()?.clamp(-MAX_SIZE, MAX_SIZE), m.int()?.clamp(-MAX_SIZE, MAX_SIZE));
+                if let Some(s) = self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&surface)) {
+                    s.sub_pos = pos;
+                }
+                self.damage_all();
+            }
+            (Obj::Subsurface { surface }, 2) | (Obj::Subsurface { surface }, 3) => {
+                // place_above / place_below a sibling (or the parent: the
+                // bottom of the stack, which is still above the parent here).
+                let sibling = m.object()?;
+                let above = m.opcode == 2;
+                let parent = self.clients.get(&cid).and_then(|c| c.surfaces.get(&surface)).and_then(|s| s.parent);
+                if let Some(kids) = parent.and_then(|p| self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&p))).map(|p| &mut p.children) {
+                    kids.retain(|k| *k != surface);
+                    let at = match kids.iter().position(|k| *k == sibling) {
+                        Some(i) if above => i.saturating_add(1),
+                        Some(i) => i,
+                        None => 0,
+                    };
+                    kids.insert(at.min(kids.len()), surface);
+                }
+                self.damage_all();
+            }
+            (Obj::Subsurface { .. }, _) => {} // set_sync, set_desync: changes always apply at once
+            (Obj::DecorationManager, 0) | (Obj::Decoration, 0) => self.destroy(cid, m.object),
+            (Obj::DecorationManager, 1) => {
+                let id = m.uint()?;
+                self.new_object(cid, id, Obj::Decoration)?;
+                self.send(cid, Out::new(id, 0).uint(2)); // configure: server-side
+            }
+            (Obj::Decoration, _) => self.send(cid, Out::new(m.object, 0).uint(2)),
             (Obj::Toplevel { surface }, 0) => {
                 self.unmap(cid, surface);
                 self.destroy(cid, m.object);
@@ -531,7 +791,7 @@ impl Server {
                 let valid = (edges & !(vertical | horizontal)) == 0 && (edges & vertical) != vertical && (edges & horizontal) != horizontal;
                 let grabbing = self.dragging.is_some() || self.resizing.is_some();
                 let Some(w) = self.windows.iter().find(|w| w.client == cid && w.surface == surface && w.mapped) else { return Ok(()) };
-                if self.buttons == 0 || grabbing || !valid || resize && edges == 0 {
+                if self.buttons == 0 || grabbing || !valid || resize && edges == 0 || w.mode != Mode::Normal {
                     return Ok(());
                 }
                 let (wx, wy) = (w.x, w.y);
@@ -552,7 +812,16 @@ impl Server {
                     }
                 }
             }
-            (Obj::Toplevel { .. }, _) => {} // app id, parent, window menu, maximize: not yet
+            (Obj::Toplevel { surface }, 3) => {
+                let app_id: String = m.string()?.unwrap_or_default().chars().take(200).collect();
+                if let Some(w) = self.windows.iter_mut().find(|w| w.client == cid && w.surface == surface) {
+                    w.app_id = app_id;
+                }
+            }
+            (Obj::Toplevel { surface }, 9) => self.set_mode(cid, surface, Mode::Maximized),
+            (Obj::Toplevel { surface }, 11) => self.set_mode(cid, surface, Mode::Fullscreen),
+            (Obj::Toplevel { surface }, 10) | (Obj::Toplevel { surface }, 12) => self.set_mode(cid, surface, Mode::Normal),
+            (Obj::Toplevel { .. }, _) => {} // parent, window menu, minimize: not yet
             (Obj::DataDeviceManager, 0) => {
                 let id = m.uint()?;
                 self.new_object(cid, id, Obj::DataSource)?;
@@ -569,6 +838,8 @@ impl Server {
                         return Err(err(2, "too many data devices"));
                     }
                     c.data_devices.push(id);
+                    let v = c.versions.get(&m.object).copied().unwrap_or(1);
+                    c.versions.insert(id, v);
                 }
                 self.offer_selection(cid, Some(id));
             }
@@ -634,7 +905,7 @@ impl Server {
         Ok(())
     }
 
-    fn bind(&mut self, cid: u64, name: u32, id: u32, _version: u32) -> Result<(), WireError> {
+    fn bind(&mut self, cid: u64, name: u32, id: u32, version: u32) -> Result<(), WireError> {
         match name {
             1 => self.new_object(cid, id, Obj::Compositor),
             2 => {
@@ -645,8 +916,13 @@ impl Server {
             }
             3 => {
                 self.new_object(cid, id, Obj::Seat)?;
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.versions.insert(id, version);
+                }
                 self.send(cid, Out::new(id, 0).uint(3)); // pointer | keyboard
-                self.send(cid, Out::new(id, 1).string("seat0"));
+                if version >= 2 {
+                    self.send(cid, Out::new(id, 1).string("seat0"));
+                }
                 Ok(())
             }
             4 => {
@@ -654,15 +930,25 @@ impl Server {
                 let (w, h) = (i32::try_from(self.screen_w).unwrap_or(0), i32::try_from(self.screen_h).unwrap_or(0));
                 self.send(cid, Out::new(id, 0).int(0).int(0).int(w / 4).int(h / 4).int(0).string("Asta").string("virtual display").int(0));
                 self.send(cid, Out::new(id, 1).uint(3).int(w).int(h).int(i32::try_from(self.refresh.saturating_mul(1000)).unwrap_or(60_000)));
-                self.send(cid, Out::new(id, 3).int(1));
-                self.send(cid, Out::new(id, 2));
+                if version >= 2 {
+                    self.send(cid, Out::new(id, 3).int(1));
+                    self.send(cid, Out::new(id, 2));
+                }
                 if let Some(c) = self.clients.get_mut(&cid) {
                     c.outputs.push(id);
                 }
                 Ok(())
             }
             5 => self.new_object(cid, id, Obj::WmBase),
-            6 => self.new_object(cid, id, Obj::DataDeviceManager),
+            6 => {
+                self.new_object(cid, id, Obj::DataDeviceManager)?;
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    c.versions.insert(id, version);
+                }
+                Ok(())
+            }
+            7 => self.new_object(cid, id, Obj::Subcompositor),
+            8 => self.new_object(cid, id, Obj::DecorationManager),
             _ => Err(err(0, "no such global")),
         }
     }
@@ -671,9 +957,22 @@ impl Server {
         match op {
             0 => {
                 self.unmap(cid, sid);
-                if let Some(c) = self.clients.get_mut(&cid) {
-                    c.surfaces.remove(&sid);
+                self.remove_popups_of(cid, sid);
+                self.popups.retain(|p| !(p.client == cid && p.surface == sid));
+                self.detach_subsurface(cid, sid);
+                if self.pointer_focus == Some((cid, sid)) {
+                    self.pointer_focus = None;
                 }
+                if let Some(c) = self.clients.get_mut(&cid) {
+                    // Its own subsurfaces lose their parent (and so the screen).
+                    let kids = c.surfaces.remove(&sid).map(|s| s.children).unwrap_or_default();
+                    for k in kids {
+                        if let Some(s) = c.surfaces.get_mut(&k) {
+                            s.parent = None;
+                        }
+                    }
+                }
+                self.damage_all();
                 self.destroy(cid, sid);
             }
             1 => {
@@ -682,7 +981,14 @@ impl Server {
                 let s = self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&sid)).ok_or_else(|| err(0, "no surface"))?;
                 s.pending_buffer = Some((buffer != 0).then_some(buffer));
             }
-            2 | 9 | 4 | 5 | 7 | 8 => {} // damage (we redraw whole windows), regions, transform, scale
+            5 => {
+                let region = m.object()?;
+                let rects = if region == 0 { None } else { Some(self.clients.get(&cid).and_then(|c| c.regions.get(&region)).cloned().unwrap_or_default()) };
+                if let Some(s) = self.clients.get_mut(&cid).and_then(|c| c.surfaces.get_mut(&sid)) {
+                    s.input = rects;
+                }
+            }
+            2 | 9 | 4 | 7 | 8 => {} // damage (we redraw whole windows), opaque region, transform, scale
             3 => {
                 let cb = m.uint()?;
                 self.new_object(cid, cb, Obj::Callback)?; // only ever gets `done`
@@ -699,6 +1005,13 @@ impl Server {
     }
 
     fn commit(&mut self, cid: u64, sid: u32) -> Result<(), WireError> {
+        // A subsurface or popup: what it covered must be redrawn too.
+        let is_window = self.windows.iter().any(|w| w.client == cid && w.surface == sid);
+        if !is_window {
+            if let Some(r) = self.rect_of(cid, sid) {
+                self.damage = self.damage.union(r);
+            }
+        }
         // Where the window was: a smaller new size must uncover it.
         if let Some(b) = self.windows.iter().find(|w| w.client == cid && w.surface == sid && w.mapped).map(|w| self.bounds_of(w)) {
             self.damage = self.damage.union(b);
@@ -770,8 +1083,29 @@ impl Server {
                 }
                 // New windows come to the front and get the keyboard.
                 let w = self.windows.remove(i);
+                let fill = self.policy.starts_maximized(&w.app_id, &w.title);
                 self.windows.push(w);
                 self.focus_top();
+                if fill {
+                    self.set_mode(cid, sid, Mode::Maximized);
+                }
+            }
+        }
+        if first_map.is_some() && has_content {
+            // The pointer may be over the new window without having moved.
+            self.pointer_moved(self.pointer.0, self.pointer.1);
+        }
+        if !is_window {
+            let mut appeared = false;
+            if let Some(p) = self.popups.iter_mut().find(|p| p.client == cid && p.surface == sid) {
+                appeared = has_content && !p.mapped;
+                p.mapped = has_content;
+            }
+            if appeared {
+                self.pointer_moved(self.pointer.0, self.pointer.1);
+            }
+            if let Some(r) = self.rect_of(cid, sid) {
+                self.damage = self.damage.union(r);
             }
         }
         // Resizing by the left or top edge: the right or bottom edge stays
@@ -803,6 +1137,8 @@ impl Server {
         let had = self.windows.len();
         self.windows.retain(|w| !(w.client == cid && w.surface == sid));
         if self.windows.len() != had {
+            self.remove_popups_of(cid, sid);
+            self.damage_all();
             if self.keyboard_focus == Some((cid, sid)) {
                 self.keyboard_focus = None;
             }
@@ -821,6 +1157,181 @@ impl Server {
     fn bounds_of(&self, w: &Window) -> Rect {
         let (sw, sh) = self.size_of(w);
         self.policy.bounds(w.x, w.y, sw, sh)
+    }
+
+    fn damage_all(&mut self) {
+        self.damage = Rect { x: 0, y: 0, w: self.screen_w, h: self.screen_h };
+    }
+
+    /// wl_pointer.frame, for pointers new enough to know it (seat v5).
+    fn pointer_frame(&mut self, cid: u64, pointer: u32) {
+        if self.clients.get(&cid).and_then(|c| c.versions.get(&pointer)).copied().unwrap_or(1) >= 5 {
+            self.send(cid, Out::new(pointer, 5));
+        }
+    }
+
+    fn surface(&self, cid: u64, sid: u32) -> Option<&SurfaceState> {
+        self.clients.get(&cid).and_then(|c| c.surfaces.get(&sid))
+    }
+
+    /// Where a surface's top-left is on screen: a mapped window's content,
+    /// a popup relative to its parent's window geometry, or a subsurface in
+    /// its parent. None while it (or what it hangs from) isn't shown.
+    fn origin(&self, cid: u64, sid: u32, depth: u32) -> Option<(i32, i32)> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        if let Some(w) = self.windows.iter().find(|w| w.client == cid && w.surface == sid) {
+            return w.mapped.then_some((w.x, w.y));
+        }
+        if let Some(p) = self.popups.iter().find(|p| p.client == cid && p.surface == sid) {
+            let (gx, gy) = self.geometry_origin_at(cid, p.parent, depth.saturating_add(1))?;
+            let (ox, oy) = self.surface(cid, sid).and_then(|s| s.geometry).map(|g| (g.0, g.1)).unwrap_or((0, 0));
+            return Some((gx.saturating_add(p.x).saturating_sub(ox), gy.saturating_add(p.y).saturating_sub(oy)));
+        }
+        let s = self.surface(cid, sid)?;
+        let (px, py) = self.origin(cid, s.parent?, depth.saturating_add(1))?;
+        Some((px.saturating_add(s.sub_pos.0), py.saturating_add(s.sub_pos.1)))
+    }
+
+    /// Where a surface's window geometry starts on screen.
+    fn geometry_origin_at(&self, cid: u64, sid: u32, depth: u32) -> Option<(i32, i32)> {
+        let (x, y) = self.origin(cid, sid, depth)?;
+        let (gx, gy) = self.surface(cid, sid).and_then(|s| s.geometry).map(|g| (g.0, g.1)).unwrap_or((0, 0));
+        Some((x.saturating_add(gx), y.saturating_add(gy)))
+    }
+
+    fn geometry_origin(&self, cid: u64, sid: u32) -> Option<(i32, i32)> {
+        self.geometry_origin_at(cid, sid, 0)
+    }
+
+    /// The screen area of a surface that isn't a window (None if not shown).
+    fn rect_of(&self, cid: u64, sid: u32) -> Option<Rect> {
+        let (x, y) = self.origin(cid, sid, 0)?;
+        let s = self.surface(cid, sid)?;
+        Some(Rect::new(x, y, i32::try_from(s.width).unwrap_or(0), i32::try_from(s.height).unwrap_or(0)))
+    }
+
+    /// Take a subsurface out of its parent.
+    fn detach_subsurface(&mut self, cid: u64, sid: u32) {
+        if let Some(r) = self.rect_of(cid, sid) {
+            self.damage = self.damage.union(r);
+        }
+        let Some(c) = self.clients.get_mut(&cid) else { return };
+        let parent = c.surfaces.get_mut(&sid).and_then(|s| s.parent.take());
+        if let Some(p) = parent.and_then(|p| c.surfaces.get_mut(&p)) {
+            p.children.retain(|k| *k != sid);
+        }
+    }
+
+    /// Remove the popups hanging from a surface (and theirs), telling the client.
+    fn remove_popups_of(&mut self, cid: u64, parent: u32) {
+        let mut gone = vec![parent];
+        let mut depth = 0u32;
+        while depth <= MAX_DEPTH {
+            let more: Vec<u32> = self.popups.iter().filter(|p| p.client == cid && gone.contains(&p.parent) && !gone.contains(&p.surface)).map(|p| p.surface).collect();
+            if more.is_empty() {
+                break;
+            }
+            gone.extend(more);
+            depth = depth.saturating_add(1);
+        }
+        let done: Vec<u32> = self.popups.iter().rev().filter(|p| p.client == cid && gone.contains(&p.parent)).map(|p| p.object).collect();
+        if done.is_empty() {
+            return;
+        }
+        for object in done {
+            self.send(cid, Out::new(object, 1)); // xdg_popup.popup_done
+        }
+        self.popups.retain(|p| !(p.client == cid && gone.contains(&p.parent)));
+        if self.pointer_focus.is_some_and(|(c, s)| c == cid && gone.contains(&s)) {
+            self.pointer_focus = None;
+        }
+        self.damage_all();
+    }
+
+    /// Popups that hold the pointer are dismissed by a click anywhere outside
+    /// their own client's surfaces (`keep`: the client that was clicked).
+    fn dismiss_popups(&mut self, keep: Option<u64>) {
+        let roots: Vec<(u64, u32)> = self.popups.iter().filter(|p| p.grab && Some(p.client) != keep).map(|p| (p.client, p.parent)).collect();
+        for (cid, parent) in roots {
+            self.remove_popups_of(cid, parent);
+        }
+    }
+
+    /// The surface of a tree (a surface and its subsurfaces) under a point:
+    /// (surface, its top-left on screen).
+    fn tree_hit(&self, cid: u64, sid: u32, at: (i32, i32), point: (i32, i32), depth: u32) -> Option<(u32, i32, i32)> {
+        let s = self.surface(cid, sid)?;
+        if depth <= MAX_DEPTH {
+            for k in s.children.iter().rev() {
+                let Some(c) = self.surface(cid, *k) else { continue };
+                let child_at = (at.0.saturating_add(c.sub_pos.0), at.1.saturating_add(c.sub_pos.1));
+                if let Some(hit) = self.tree_hit(cid, *k, child_at, point, depth.saturating_add(1)) {
+                    return Some(hit);
+                }
+            }
+        }
+        let (w, h) = (i32::try_from(s.width).unwrap_or(0), i32::try_from(s.height).unwrap_or(0));
+        let within = |(x, y, w, h): (i32, i32, i32, i32)| point.0 >= at.0.saturating_add(x) && point.0 < at.0.saturating_add(x).saturating_add(w) && point.1 >= at.1.saturating_add(y) && point.1 < at.1.saturating_add(y).saturating_add(h);
+        let inside = within((0, 0, w, h)) && s.input.as_ref().is_none_or(|rects| rects.iter().any(|r| within(*r)));
+        inside.then_some((sid, at.0, at.1))
+    }
+
+    /// The topmost popup surface under the pointer.
+    fn popup_at(&self, point: (i32, i32)) -> Option<(u64, u32, i32, i32)> {
+        self.popups.iter().rev().filter(|p| p.mapped).find_map(|p| {
+            let at = self.origin(p.client, p.surface, 0)?;
+            self.tree_hit(p.client, p.surface, at, point, 0).map(|(sid, x, y)| (p.client, sid, x, y))
+        })
+    }
+
+    fn draw_tree(&self, canvas: &mut Canvas, cid: u64, sid: u32, at: (i32, i32), clip: Rect, depth: u32) {
+        let Some(s) = self.surface(cid, sid) else { return };
+        canvas.blit(at.0, at.1, &s.pixels, s.width, s.height, s.opaque, clip);
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for k in &s.children {
+            if let Some(c) = self.surface(cid, *k) {
+                self.draw_tree(canvas, cid, *k, (at.0.saturating_add(c.sub_pos.0), at.1.saturating_add(c.sub_pos.1)), clip, depth.saturating_add(1));
+            }
+        }
+    }
+
+    /// Make a window fill the screen (or not): it is asked for the new size
+    /// and moves there at once.
+    pub fn set_mode(&mut self, cid: u64, sid: u32, mode: Mode) {
+        let Some(i) = self.windows.iter().position(|w| w.client == cid && w.surface == sid) else { return };
+        let size = self.windows.get(i).map(|w| self.size_of(w)).unwrap_or((0, 0));
+        let (sw, sh) = (i32::try_from(self.screen_w).unwrap_or(i32::MAX), i32::try_from(self.screen_h).unwrap_or(i32::MAX));
+        let Some(w) = self.windows.get_mut(i) else { return };
+        if w.mode == mode {
+            return;
+        }
+        if w.mode == Mode::Normal {
+            w.restore = (w.x, w.y, size.0, size.1);
+        }
+        w.mode = mode;
+        let (x, y, nw, nh) = match mode {
+            Mode::Normal => w.restore,
+            Mode::Maximized => (0, TITLE_H, sw, sh.saturating_sub(TITLE_H)),
+            Mode::Fullscreen => (0, 0, sw, sh),
+        };
+        (w.x, w.y) = (x, y);
+        self.dragging = None;
+        self.resizing = None;
+        self.configure(cid, sid, nw, nh, false);
+        self.damage_all();
+    }
+
+    /// The focused window fills the screen, or goes back (a key or a double click).
+    fn toggle_mode(&mut self, mode: Mode) {
+        let Some((cid, sid)) = self.keyboard_focus else { return };
+        let now = self.windows.iter().find(|w| w.client == cid && w.surface == sid).map(|w| w.mode);
+        if let Some(now) = now {
+            self.set_mode(cid, sid, if now == mode { Mode::Normal } else { mode });
+        }
     }
 
     /// Send frame callbacks for everything drawn (call after presenting).
@@ -896,10 +1407,13 @@ impl Server {
     fn offer_selection(&mut self, cid: u64, only: Option<u32>) {
         let types = self.selection_types();
         let generation = self.generation;
-        let devices: Vec<u32> = match only {
+        let focused = self.keyboard_focus.is_some_and(|(c, _)| c == cid);
+        let mut devices: Vec<u32> = match only {
             Some(d) => vec![d],
             None => self.clients.get(&cid).map(|c| c.data_devices.clone()).unwrap_or_default(),
         };
+        // Version 1 devices always hear; newer ones only with the keyboard.
+        devices.retain(|d| focused || self.clients.get(&cid).and_then(|c| c.versions.get(d)).copied().unwrap_or(1) < 2);
         for dev in devices {
             if types.is_empty() {
                 self.send(cid, Out::new(dev, 5).object(0)); // selection: none
@@ -1032,8 +1546,15 @@ impl Server {
         for w in self.windows.iter().filter(|w| w.mapped) {
             let Some(s) = self.clients.get(&w.client).and_then(|c| c.surfaces.get(&w.surface)) else { continue };
             let (sw, sh) = (i32::try_from(s.width).unwrap_or(0), i32::try_from(s.height).unwrap_or(0));
-            self.policy.draw_frame(canvas, w.x, w.y, sw, sh, focused == Some((w.client, w.surface)), &w.title, clip);
-            canvas.blit(w.x, w.y, &s.pixels, s.width, s.height, s.opaque, clip);
+            if w.mode != Mode::Fullscreen {
+                self.policy.draw_frame(canvas, w.x, w.y, sw, sh, focused == Some((w.client, w.surface)), &w.title, clip);
+            }
+            self.draw_tree(canvas, w.client, w.surface, (w.x, w.y), clip, 0);
+        }
+        for p in self.popups.iter().filter(|p| p.mapped) {
+            if let Some(at) = self.origin(p.client, p.surface, 0) {
+                self.draw_tree(canvas, p.client, p.surface, at, clip, 0);
+            }
         }
         let (px, py) = self.pointer_pos();
         canvas.cursor(px, py, clip);
@@ -1072,6 +1593,8 @@ impl Server {
                 self.send(cid, Out::new(k, 1).uint(serial).object(sid).array(&[]));
                 self.send(cid, Out::new(k, 4).uint(serial).uint(self.modifiers).uint(0).uint(0).uint(0));
             }
+            // The newly focused client learns what the clipboard holds.
+            self.offer_selection(cid, None);
         }
         self.damage = Rect { x: 0, y: 0, w: self.screen_w, h: self.screen_h };
     }
@@ -1081,7 +1604,13 @@ impl Server {
         let (px, py) = self.pointer_pos();
         self.windows.iter().enumerate().rev().filter(|(_, w)| w.mapped).find_map(|(i, w)| {
             let (sw, sh) = self.size_of(w);
-            self.policy.hit(w.x, w.y, sw, sh, px, py).map(|part| (i, part))
+            let part = self.policy.hit(w.x, w.y, sw, sh, px, py)?;
+            // A window that fills the screen has no edges to drag, and a
+            // fullscreen one no frame at all.
+            match (w.mode, part) {
+                (Mode::Normal, _) | (_, Part::Content) | (Mode::Maximized, Part::TitleBar | Part::Close) => Some((i, part)),
+                _ => None,
+            }
         })
     }
 
@@ -1091,7 +1620,7 @@ impl Server {
             let serial = self.serial();
             for p in self.clients.get(&cid).map(|c| c.pointers.clone()).unwrap_or_default() {
                 self.send(cid, Out::new(p, 1).uint(serial).object(sid));
-                self.send(cid, Out::new(p, 5));
+                self.pointer_frame(cid, p);
             }
         }
     }
@@ -1101,6 +1630,11 @@ impl Server {
         let ids = self.clients.get(&cid).and_then(|c| c.surfaces.get(&sid)).and_then(|s| s.toplevel.zip(s.xdg_surface));
         let Some((toplevel, xdg_surface)) = ids else { return };
         let mut states = Vec::new();
+        match self.windows.iter().find(|w| w.client == cid && w.surface == sid).map(|w| w.mode) {
+            Some(Mode::Maximized) => states.extend_from_slice(&STATE_MAXIMIZED.to_le_bytes()),
+            Some(Mode::Fullscreen) => states.extend_from_slice(&STATE_FULLSCREEN.to_le_bytes()),
+            _ => {}
+        }
         if resizing {
             states.extend_from_slice(&STATE_RESIZING.to_le_bytes());
         }
@@ -1169,7 +1703,13 @@ impl Server {
             return;
         }
         let under = self.hit();
-        let target = under.filter(|(_, part)| *part == Part::Content).and_then(|(i, _)| self.windows.get(i)).map(|w| (w.client, w.surface, w.x, w.y));
+        let point = self.pointer_pos();
+        // Popups are above every window; inside a window, its subsurfaces
+        // are above its own surface.
+        let target = self.popup_at(point).or_else(|| {
+            let w = under.filter(|(_, part)| *part == Part::Content).and_then(|(i, _)| self.windows.get(i))?;
+            self.tree_hit(w.client, w.surface, (w.x, w.y), point, 0).map(|(sid, x, y)| (w.client, sid, x, y))
+        });
         let focus = target.map(|(c, s, _, _)| (c, s));
         if focus != self.pointer_focus {
             self.pointer_leave();
@@ -1178,14 +1718,14 @@ impl Server {
                 let serial = self.serial();
                 for p in self.clients.get(&cid).map(|c| c.pointers.clone()).unwrap_or_default() {
                     self.send(cid, Out::new(p, 0).uint(serial).object(sid).fixed(self.pointer.0 - f64::from(wx)).fixed(self.pointer.1 - f64::from(wy)));
-                    self.send(cid, Out::new(p, 5));
+                    self.pointer_frame(cid, p);
                 }
             }
         } else if let Some((cid, _, wx, wy)) = target {
             let time = self.time();
             for p in self.clients.get(&cid).map(|c| c.pointers.clone()).unwrap_or_default() {
                 self.send(cid, Out::new(p, 2).uint(time).fixed(self.pointer.0 - f64::from(wx)).fixed(self.pointer.1 - f64::from(wy)));
-                self.send(cid, Out::new(p, 5));
+                self.pointer_frame(cid, p);
             }
         }
     }
@@ -1213,7 +1753,12 @@ impl Server {
         if pressed && (self.dragging.is_some() || self.resizing.is_some()) {
             return;
         }
-        if pressed {
+        let on_popup = self.popup_at(self.pointer_pos()).map(|(cid, ..)| cid);
+        if pressed && on_popup.is_none() {
+            let clicked = self.hit().and_then(|(i, _)| self.windows.get(i)).map(|w| w.client);
+            self.dismiss_popups(clicked);
+        }
+        if pressed && on_popup.is_none() {
             match self.hit() {
                 Some((i, Part::Close)) => {
                     if let Some(w) = self.windows.get(i) {
@@ -1230,7 +1775,17 @@ impl Server {
                     self.focus_top();
                     match part {
                         Part::TitleBar => {
-                            self.dragging = Some((cid, sid, self.pointer.0 - wx, self.pointer.1 - wy));
+                            // Twice in a row on one title bar: fill the screen, or go back.
+                            let again = self.title_click.take().is_some_and(|(c, s, t)| (c, s) == (cid, sid) && t.elapsed() < std::time::Duration::from_millis(400));
+                            if again {
+                                self.toggle_mode(Mode::Maximized);
+                                return;
+                            }
+                            self.title_click = Some((cid, sid, Instant::now()));
+                            let normal = self.windows.iter().any(|w| w.client == cid && w.surface == sid && w.mode == Mode::Normal);
+                            if normal {
+                                self.dragging = Some((cid, sid, self.pointer.0 - wx, self.pointer.1 - wy));
+                            }
                             return;
                         }
                         Part::Edge(edges) => {
@@ -1247,7 +1802,7 @@ impl Server {
             let (serial, time) = (self.serial(), self.time());
             for p in self.clients.get(&cid).map(|c| c.pointers.clone()).unwrap_or_default() {
                 self.send(cid, Out::new(p, 3).uint(serial).uint(time).uint(u32::from(code)).uint(u32::from(pressed)));
-                self.send(cid, Out::new(p, 5));
+                self.pointer_frame(cid, p);
             }
         }
     }
@@ -1257,7 +1812,7 @@ impl Server {
             let time = self.time();
             for p in self.clients.get(&cid).map(|c| c.pointers.clone()).unwrap_or_default() {
                 self.send(cid, Out::new(p, 4).uint(time).uint(0).fixed(-10.0 * f64::from(steps)));
-                self.send(cid, Out::new(p, 5));
+                self.pointer_frame(cid, p);
             }
         }
     }
@@ -1275,6 +1830,12 @@ impl Server {
         };
         if bit != 0 {
             self.modifiers = if pressed { self.modifiers | bit } else { self.modifiers & !bit };
+        }
+        // Ctrl+Alt+M: the focused window fills the screen under its title
+        // bar, or goes back. Ctrl+Alt+F: the same without any frame.
+        if pressed && self.modifiers & 12 == 12 && (code == 50 || code == 33) {
+            self.toggle_mode(if code == 50 { Mode::Maximized } else { Mode::Fullscreen });
+            return;
         }
         let Some((cid, _)) = self.keyboard_focus else { return };
         let (serial, time) = (self.serial(), self.time());

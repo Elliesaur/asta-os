@@ -421,9 +421,13 @@ fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     if access == Access::Gui {
         // Only the socket, read-only: the world can connect, but can't
         // replace it or touch anything else of the compositor's.
-        fs::create_dir_all(at("run/wayland")).map_err(|x| x.to_string())?;
-        fs::write(at("run/wayland/wayland-0"), "").map_err(|x| x.to_string())?;
-        bind("/run/wayland/wayland-0", &at("run/wayland/wayland-0"), MS_NODEV | MS_NOEXEC)?;
+        // It gets a name of its own in the world's runtime directory, so a
+        // compositor run inside the world (a desktop in one Asta window:
+        // sway, or cage around a single app) is free to serve wayland-0.
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(at("run/user")).map_err(|x| x.to_string())?;
+        fs::write(at("run/user/wayland-asta"), "").map_err(|x| x.to_string())?;
+        bind("/run/wayland/wayland-0", &at("run/user/wayland-asta"), MS_NODEV | MS_NOEXEC)?;
     }
     std::os::unix::fs::chroot(&root).map_err(|x| format!("chroot: {}", x))?;
     std::env::set_current_dir("/").map_err(|x| x.to_string())?;
@@ -450,7 +454,10 @@ fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     }
     match access {
         Access::Gui => {
-            c.env("WAYLAND_DISPLAY", "wayland-0").env("XDG_RUNTIME_DIR", "/run/wayland");
+            c.env("WAYLAND_DISPLAY", "wayland-asta").env("XDG_RUNTIME_DIR", "/run/user");
+            // No graphics card reaches a world: draw in software, and a
+            // compositor run in the world draws into one Asta window.
+            c.env("LIBGL_ALWAYS_SOFTWARE", "1").env("WLR_RENDERER", "pixman").env("WLR_BACKENDS", "wayland");
         }
         Access::Seat => {
             c.env("XDG_RUNTIME_DIR", "/run/wayland");

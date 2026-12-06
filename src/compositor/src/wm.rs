@@ -54,6 +54,13 @@ impl Policy {
         (step.saturating_mul(32).saturating_add(80), step.saturating_mul(32).saturating_add(60 + TITLE_H))
     }
 
+    /// Whether a new window should fill the screen from the start: a
+    /// desktop from a world running as one window (sway, labwc and cage call
+    /// themselves "wlroots", weston "Weston Compositor").
+    pub fn starts_maximized(&self, app_id: &str, title: &str) -> bool {
+        app_id == "wlroots" || title.starts_with("wlroots - ") || title.starts_with("Weston Compositor")
+    }
+
     /// The window's whole area on screen, frame included.
     pub fn bounds(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect::new(x.saturating_sub(2), y.saturating_sub(TITLE_H).saturating_sub(2), w.saturating_add(4), h.saturating_add(TITLE_H).saturating_add(4))

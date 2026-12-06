@@ -118,7 +118,9 @@ installs with `asta install /dev/vda`.
 - **The GUI.** `asta gui start` starts it, and `asta gui on` starts it at every
   boot. It is a small Wayland compositor with Asta's own toolkit, on its own
   terminal. Ctrl+Alt+F1 to F6 go to the text terminals and Alt+F7 comes back.
-  It has a terminal (`asta-term`) and a calculator.
+  It has a terminal (`asta-term`) and a calculator. Double-click a title bar,
+  or press Ctrl+Alt+M, and the window fills the screen; Ctrl+Alt+F does the
+  same without a frame. The same keys put it back.
 
   Doom runs on it too: doomgeneric with Freedoom's game data, as a window on
   Asta's desktop with sound. It isn't in this repository. Ask the coding agent
@@ -149,7 +151,18 @@ installs with `asta install /dev/vda`.
   generation.
 - **Worlds.** `asta-world create alpine NAME`, then
   `asta-world run NAME -- apk add ...`, runs Alpine's software in its own
-  namespaces. A world's only network is HTTPS to public sites.
+  namespaces. A world's only network is HTTPS to public sites. Its GUI
+  programs can reach the screen three ways:
+  - **A window on Asta's desktop** (`asta-world run NAME --gui -- firefox`).
+    The world gets only the display socket. Firefox, Dolphin, foot and kitty
+    have been run this way, with their menus.
+  - **A whole desktop in one Asta window** (`asta-world run NAME --gui -- sway`,
+    or `cage firefox` for a single app with nothing around it). Still only
+    the socket, and it opens filling the screen.
+  - **A desktop that owns the screen** (`asta-world session`). That world sees
+    every key and can show Asta's own programs, the coding agent's terminal
+    included, so it is trusted as much as Asta itself. If it exits three times
+    in a row, Asta's own desktop starts in its place.
 
 ## Changing the system
 

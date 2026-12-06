@@ -263,6 +263,7 @@ fn gui_supervisor() -> Result<u8, String> {
     let mut child: Option<Child> = None;
     let mut started = Instant::now();
     let mut backoff = Duration::from_secs(1);
+    let mut quick_exits: u32 = 0;
     let (settings, _) = Settings::load();
     let mut wanted = settings.gui.unwrap_or(false);
     // The text terminal shown before the GUI took the screen.
@@ -272,6 +273,7 @@ fn gui_supervisor() -> Result<u8, String> {
         if let Ok(req) = fs::read_to_string(GUI_REQUEST) {
             let _ = fs::remove_file(GUI_REQUEST);
             wanted = req.trim() == "on";
+            quick_exits = 0; // asked for again: the chosen session gets a new chance
         }
         // Reap a session that ended.
         if let Some(c) = child.as_mut() {
@@ -279,8 +281,12 @@ fn gui_supervisor() -> Result<u8, String> {
                 eprintln!("asta: GUI session exited ({})", status);
                 child = None;
                 restore_text_vt(text_vt);
-                // Crashing straight away again and again: wait longer each time.
-                backoff = if started.elapsed() < Duration::from_secs(10) { backoff.saturating_mul(2).min(Duration::from_secs(60)) } else { Duration::from_secs(1) };
+                // Crashing straight away again and again: wait longer each time,
+                // and after three in a row use Asta's own desktop instead
+                // (until the GUI is next started by hand).
+                let quick = started.elapsed() < Duration::from_secs(10);
+                quick_exits = if quick { quick_exits.saturating_add(1) } else { 0 };
+                backoff = if quick { backoff.saturating_mul(2).min(Duration::from_secs(60)) } else { Duration::from_secs(1) };
                 std::thread::sleep(backoff);
             }
         }
@@ -288,9 +294,17 @@ fn gui_supervisor() -> Result<u8, String> {
             (true, false) => {
                 let (s, _) = Settings::load();
                 // The current generation's compositor, else the boot image's.
-                let program = s.gui_session.unwrap_or_else(|| {
+                let own = || -> String {
                     if fs::metadata("/current/bin/asta-compositor").is_ok() { "/current/bin/asta-compositor".into() } else { settings::DEFAULT_GUI_SESSION.into() }
-                });
+                };
+                let chosen = s.gui_session.unwrap_or_else(own);
+                // A chosen session that keeps dying at once gives way to
+                // Asta's own desktop; the setting stays as it is.
+                let fell_back = quick_exits >= 3 && chosen != own();
+                let program = if fell_back { own() } else { chosen.clone() };
+                if fell_back {
+                    eprintln!("asta: GUI session {} exited three times in a row; using Asta's own desktop", chosen);
+                }
                 let allowed = settings::check_program(&program).and_then(|()| settings::check_root_owned(&program));
                 if let Err(e) = allowed {
                     let _ = fs::write(GUI_STATUS, format!("off: refusing gui-session {}: {}\n", program, e));
@@ -301,7 +315,8 @@ fn gui_supervisor() -> Result<u8, String> {
                     text_vt = shown_vt().filter(|n| *n > 0).unwrap_or(1);
                     match Command::new(&program).env_clear().env("PATH", "/current/bin:/usr/bin:/asta").stdin(Stdio::null()).spawn() {
                         Ok(c) => {
-                            let _ = fs::write(GUI_STATUS, format!("on: {} (pid {})\n", program, c.id()));
+                            let note = if fell_back { format!(" instead of {}, which kept exiting: fix it, then asta gui stop; asta gui start", chosen) } else { String::new() };
+                            let _ = fs::write(GUI_STATUS, format!("on: {} (pid {}){}\n", program, c.id(), note));
                             child = Some(c);
                             started = Instant::now();
                         }
