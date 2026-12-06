@@ -14,7 +14,7 @@ sys.path[:0] = [os.path.dirname(TESTS), TESTS]
 from upgrade_kit import Kit, FIRST_BOOT
 
 k = Kit("world-direct")
-EXPECTED = 14
+EXPECTED = 18
 
 
 def ask(request):
@@ -47,6 +47,13 @@ try:
     ]:
         got = ask(request)
         k.check(what, got == want, f"got {got}, wanted {want}")
+    out, code = k.run("asta-world create debian deb", timeout=600)
+    k.check("a Debian world is created", code == 0 and "world deb ready" in out, out)
+    out, code = k.run("asta-world run deb -- apt-get update", timeout=600)
+    k.check("apt reaches Debian's repositories from inside it", code == 0 and "Reading package lists" in out, out)
+    out, _ = k.run("asta-world run deb --user -- sh -c 'id -u; echo home=$HOME; touch /root/no 2>&1 | head -n 1; grep Seccomp: /proc/self/status'")
+    k.check("--user runs as an ordinary user of the world", "1000" in out and "home=/home/user" in out and "denied" in out, out)
+    k.check("the kernel has seccomp", "Seccomp:" in out, out)
     # A session world's compositor serves Asta's /run/wayland, so Asta's own
     # programs (asta-term with the coding agent) can be its windows.
     k.run("asta-world seat-run alp -- sh -c 'echo made-in-the-world > /run/wayland/from-world'")

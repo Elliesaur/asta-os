@@ -154,11 +154,17 @@ installs with `asta install /dev/vda`.
   generation.
 - **Worlds.** `asta-world create alpine NAME`, then
   `asta-world run NAME -- apk add ...`, runs Alpine's software in its own
-  namespaces. A world's only network is HTTPS to public sites. Its GUI
-  programs can reach the screen three ways:
+  namespaces. `asta-world create debian NAME` makes a Debian one, for
+  software that ships as a `.deb` or needs glibc (`apt` works in it).
+  A world's only network is HTTPS to public sites. Add `--user` to run a
+  program as an ordinary user of the world and not its root, as a browser
+  should be. The kernel has seccomp and Landlock, so Firefox's and
+  Ladybird's own sandboxes are on. Its GUI programs can reach the screen
+  three ways:
   - **A window on Asta's desktop** (`asta-world run NAME --gui -- firefox`).
-    The world gets only the display socket. Firefox, Dolphin, foot and kitty
-    have been run this way, with their menus.
+    The world gets only the display socket. Firefox, Ladybird, Dolphin, foot
+    and kitty have been run this way, with their menus. A program that draws
+    its own title bar gets no second one from Asta.
   - **A whole desktop in one Asta window** (`asta-world run NAME --gui -- sway`,
     or `cage firefox` for a single app with nothing around it). Still only
     the socket, and it opens filling the screen.

@@ -15,6 +15,18 @@ asta-world list
 asta-world delete apps
 ```
 
+A **Debian** world, for software that ships as a `.deb` or needs glibc (Alpine uses musl, so such binaries don't run there):
+
+```
+asta-world create debian deb                  # Debian's minimal root, pinned SHA-256 (84 MB unpacked)
+asta-world run deb -- apt-get update
+asta-world run deb -- apt-get install -y ca-certificates curl
+```
+
+Recommended packages aren't installed by default (`/etc/apt/apt.conf.d/90asta`). A `.deb` from a vendor: download it inside the world, check its published SHA-256, then `apt-get install -y /root/NAME.deb` so apt brings its dependencies. Ladybird's official Ubuntu 24.04 package installs and runs this way (find the current one in `https://download.ladybird.org/releases.json`, which lists each file's `sha256`).
+
+**Run browsers, and anything else that opens the web, with `--user`**: `asta-world run deb --gui --user -- ladybird`. It runs as uid 1000 with home `/home/user` in the world, not as the world's root, so a page that breaks out of the browser's own sandbox doesn't own the world. Install as root (no `--user`), run as the user. The kernel has seccomp and Landlock, which those sandboxes need; user namespaces are off on purpose, so Flatpak and bubblewrap don't work.
+
 - A world's only network is a relay at `HTTPS_PROXY=http://127.0.0.1:3128` inside it: HTTPS on port 443 to public sites, nothing else (no DNS, no plain HTTP, no LAN). Under `host/run.sh` it leads to the host's egress proxy; in virt-manager or on real hardware `asta-world` checks and opens the connections itself. Alpine's repositories are set to the https mirror, so `apk add` works inside the world in both cases.
 - `--gui` shares only Asta's Wayland socket (the app is a window like any other; it can't see the keyboard or screen otherwise). Apps from other distributions want an **XKB keymap**: make one once with `asta-world run apps -- apk add xkbcli` and `asta-world run apps -- xkbcli compile-keymap --layout us > /persist/asta/xkb.keymap`; the compositor sends it to every client from then on.
 - Asta's compositor speaks core Wayland, subsurfaces, xdg_shell with popups (menus, tooltips), maximized and fullscreen windows, and server-side decorations (it draws the title bars). Firefox, Dolphin, foot and kitty run on it as ordinary windows. There is no graphics card in a world: programs draw in software (`LIBGL_ALWAYS_SOFTWARE=1` is set). If a program still fails, run it with `WAYLAND_DEBUG=1` and read what it asked for last, then pick one of the routes below before changing the compositor.

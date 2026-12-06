@@ -228,6 +228,10 @@ pub struct Window {
     pub mode: Mode,
     /// Where it was and how big, before it filled the screen.
     restore: (i32, i32, i32, i32),
+    /// It asked for its frame to be drawn here (xdg-decoration).
+    ssd: bool,
+    /// The size last asked of it while it fills the screen or half of it.
+    filled: (i32, i32),
 }
 
 /// A window being resized: which edges, and where the window and the
@@ -669,7 +673,7 @@ impl Server {
                     s.toplevel = Some(id);
                 }
                 let (x, y) = self.policy.place((self.screen_w, self.screen_h));
-                self.windows.push(Window { client: cid, surface, toplevel: id, title: String::new(), x, y, mapped: false, min: (0, 0), max: (0, 0), app_id: String::new(), mode: Mode::Normal, restore: (0, 0, 0, 0) });
+                self.windows.push(Window { client: cid, surface, toplevel: id, title: String::new(), x, y, mapped: false, min: (0, 0), max: (0, 0), app_id: String::new(), mode: Mode::Normal, restore: (0, 0, 0, 0), ssd: false, filled: (0, 0) });
                 // Let the client choose its size; then ask it to show.
                 let serial = self.serial();
                 self.send(cid, Out::new(id, 0).int(0).int(0).array(&[]));
@@ -779,8 +783,13 @@ impl Server {
             (Obj::Subsurface { .. }, _) => {} // set_sync, set_desync: changes always apply at once
             (Obj::DecorationManager, 0) | (Obj::Decoration, 0) => self.destroy(cid, m.object),
             (Obj::DecorationManager, 1) => {
-                let id = m.uint()?;
+                let (id, toplevel) = (m.uint()?, m.object()?);
                 self.new_object(cid, id, Obj::Decoration)?;
+                if let Some(Obj::Toplevel { surface }) = self.clients.get(&cid).and_then(|c| c.objects.get(&toplevel)).cloned() {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.client == cid && w.surface == surface) {
+                        w.ssd = true;
+                    }
+                }
                 self.send(cid, Out::new(id, 0).uint(2)); // configure: server-side
             }
             (Obj::Decoration, _) => self.send(cid, Out::new(m.object, 0).uint(2)),
@@ -805,7 +814,7 @@ impl Server {
                 let valid = (edges & !(vertical | horizontal)) == 0 && (edges & vertical) != vertical && (edges & horizontal) != horizontal;
                 let grabbing = self.dragging.is_some() || self.resizing.is_some();
                 let Some(w) = self.windows.iter().find(|w| w.client == cid && w.surface == surface && w.mapped) else { return Ok(()) };
-                if self.buttons == 0 || grabbing || !valid || resize && edges == 0 || w.mode != Mode::Normal {
+                if self.buttons == 0 || grabbing || !valid || resize && (edges == 0 || w.mode != Mode::Normal) {
                     return Ok(());
                 }
                 let (wx, wy) = (w.x, w.y);
@@ -1089,12 +1098,18 @@ impl Server {
             if has_content {
                 let (sw, sh) = self.windows.get(i).map(|w| self.size_of(w)).unwrap_or((0, 0));
                 let (screen_w, screen_h) = (i32::try_from(self.screen_w).unwrap_or(i32::MAX), i32::try_from(self.screen_h).unwrap_or(i32::MAX));
+                let own = self.windows.get(i).filter(|w| self.frameless(w)).map(|w| self.geometry_of(w));
                 if let Some(w) = self.windows.get_mut(i) {
                     w.mapped = true;
                     // Fit the screen if it can: a window placed for a bigger
                     // screen moves left and up (the title bar stays visible).
                     w.x = w.x.min(screen_w.saturating_sub(sw).saturating_sub(4)).max(0);
                     w.y = w.y.min(screen_h.saturating_sub(sh).saturating_sub(4)).max(TITLE_H);
+                    if let Some((gx, gy, gw, gh)) = own {
+                        // Its own frame: the window proper is what must fit.
+                        w.x = w.x.min(screen_w.saturating_sub(gw)).max(0).saturating_sub(gx);
+                        w.y = w.y.saturating_sub(TITLE_H).min(screen_h.saturating_sub(gh)).max(0).saturating_sub(gy);
+                    }
                 }
                 // New windows come to the front and get the keyboard.
                 let w = self.windows.remove(i);
@@ -1105,6 +1120,10 @@ impl Server {
                     self.set_mode(cid, sid, Mode::Maximized);
                 }
             }
+        }
+        if is_window {
+            // Its shadow may have changed with its state: keep it in place.
+            self.place_filled(cid, sid);
         }
         if first_map.is_some() && has_content {
             // The pointer may be over the new window without having moved.
@@ -1172,6 +1191,44 @@ impl Server {
     fn bounds_of(&self, w: &Window) -> Rect {
         let (sw, sh) = self.size_of(w);
         self.policy.bounds(w.x, w.y, sw, sh)
+    }
+
+    /// The part of a window's surface that is the window (the rest is its
+    /// own shadow): (x, y) inside the surface, and its size.
+    fn geometry_of(&self, w: &Window) -> (i32, i32, i32, i32) {
+        let (sw, sh) = self.size_of(w);
+        self.surface(w.client, w.surface).and_then(|s| s.geometry).unwrap_or((0, 0, sw, sh))
+    }
+
+    /// A window that draws its own title bar and edges (it gave a window
+    /// geometry and never asked for a frame), or is fullscreen: no frame here.
+    fn frameless(&self, w: &Window) -> bool {
+        w.mode == Mode::Fullscreen || !w.ssd && self.surface(w.client, w.surface).is_some_and(|s| s.geometry.is_some())
+    }
+
+    /// Put a window that fills the screen (or half) where its mode says,
+    /// allowing for its own shadow around the window proper.
+    fn place_filled(&mut self, cid: u64, sid: u32) {
+        let Some(i) = self.windows.iter().position(|w| w.client == cid && w.surface == sid) else { return };
+        let Some(w) = self.windows.get(i) else { return };
+        if w.mode == Mode::Normal {
+            return;
+        }
+        let (sw, sh) = (i32::try_from(self.screen_w).unwrap_or(i32::MAX), i32::try_from(self.screen_h).unwrap_or(i32::MAX));
+        let top = if self.frameless(w) { 0 } else { TITLE_H };
+        let (x, y, nw, nh) = Self::area(w.mode, sw, sh, top);
+        let (gx, gy, ..) = if self.frameless(w) { self.geometry_of(w) } else { (0, 0, 0, 0) };
+        let mut ask = false;
+        if let Some(w) = self.windows.get_mut(i) {
+            (w.x, w.y) = (x.saturating_sub(gx), y.saturating_sub(gy));
+            // It turned out to draw its own frame (or not) after it was
+            // asked: the room it has is different, so ask again.
+            ask = w.filled != (nw, nh);
+            w.filled = (nw, nh);
+        }
+        if ask {
+            self.configure(cid, sid, nw, nh, false);
+        }
     }
 
     fn damage_all(&mut self) {
@@ -1320,20 +1377,23 @@ impl Server {
         let Some(i) = self.windows.iter().position(|w| w.client == cid && w.surface == sid) else { return };
         let size = self.windows.get(i).map(|w| self.size_of(w)).unwrap_or((0, 0));
         let (sw, sh) = (i32::try_from(self.screen_w).unwrap_or(i32::MAX), i32::try_from(self.screen_h).unwrap_or(i32::MAX));
+        let (own_frame, geometry) = self.windows.get(i).map(|w| (!w.ssd && self.surface(cid, sid).is_some_and(|s| s.geometry.is_some()), self.geometry_of(w))).unwrap_or((false, (0, 0, 0, 0)));
         let Some(w) = self.windows.get_mut(i) else { return };
         if w.mode == mode {
             return;
         }
         if w.mode == Mode::Normal {
-            w.restore = (w.x, w.y, size.0, size.1);
+            // The size asked for later is the window's own, without its shadow.
+            w.restore = if own_frame { (w.x, w.y, geometry.2, geometry.3) } else { (w.x, w.y, size.0, size.1) };
         }
         w.mode = mode;
         let (x, y, nw, nh) = match mode {
             Mode::Normal => w.restore,
-            Mode::Fullscreen => (0, 0, sw, sh),
-            _ => Self::area(mode, sw, sh),
+            _ => Self::area(mode, sw, sh, if own_frame { 0 } else { TITLE_H }),
         };
         (w.x, w.y) = (x, y);
+        w.filled = (nw, nh);
+        self.place_filled(cid, sid);
         self.dragging = None;
         self.resizing = None;
         self.configure(cid, sid, nw, nh, false);
@@ -1341,12 +1401,14 @@ impl Server {
     }
 
     /// The content area of a window that fills the screen or half of it.
-    fn area(mode: Mode, sw: i32, sh: i32) -> (i32, i32, i32, i32) {
-        let (half, h) = (sw / 2, sh.saturating_sub(TITLE_H));
+    /// `top`: the height of the frame's title bar above it (0 for none).
+    fn area(mode: Mode, sw: i32, sh: i32, top: i32) -> (i32, i32, i32, i32) {
+        let (half, h) = (sw / 2, sh.saturating_sub(top));
         match mode {
-            Mode::Left => (0, TITLE_H, half, h),
-            Mode::Right => (half, TITLE_H, sw.saturating_sub(half), h),
-            _ => (0, TITLE_H, sw, h),
+            Mode::Left => (0, top, half, h),
+            Mode::Right => (half, top, sw.saturating_sub(half), h),
+            Mode::Fullscreen => (0, 0, sw, sh),
+            _ => (0, top, sw, h),
         }
     }
 
@@ -1571,7 +1633,7 @@ impl Server {
         for w in self.windows.iter().filter(|w| w.mapped) {
             let Some(s) = self.clients.get(&w.client).and_then(|c| c.surfaces.get(&w.surface)) else { continue };
             let (sw, sh) = (i32::try_from(s.width).unwrap_or(0), i32::try_from(s.height).unwrap_or(0));
-            if w.mode != Mode::Fullscreen {
+            if !self.frameless(w) {
                 self.policy.draw_frame(canvas, w.x, w.y, sw, sh, focused == Some((w.client, w.surface)), &w.title, clip);
             }
             self.draw_tree(canvas, w.client, w.surface, (w.x, w.y), clip, 0);
@@ -1582,7 +1644,7 @@ impl Server {
             }
         }
         if let Some(mode) = self.snap {
-            let (x, y, w, h) = Self::area(mode, i32::try_from(self.screen_w).unwrap_or(0), i32::try_from(self.screen_h).unwrap_or(0));
+            let (x, y, w, h) = Self::area(mode, i32::try_from(self.screen_w).unwrap_or(0), i32::try_from(self.screen_h).unwrap_or(0), TITLE_H);
             let (top, line) = (y.saturating_sub(TITLE_H), 3);
             let full = h.saturating_add(TITLE_H);
             for r in [Rect::new(x, top, w, line), Rect::new(x, top.saturating_add(full).saturating_sub(line), w, line), Rect::new(x, top, line, full), Rect::new(x.saturating_add(w).saturating_sub(line), top, line, full)] {
@@ -1637,6 +1699,10 @@ impl Server {
         let (px, py) = self.pointer_pos();
         self.windows.iter().enumerate().rev().filter(|(_, w)| w.mapped).find_map(|(i, w)| {
             let (sw, sh) = self.size_of(w);
+            if self.frameless(w) {
+                // Only where the window itself takes input (not its shadow).
+                return self.tree_hit(w.client, w.surface, (w.x, w.y), (px, py), 0).map(|_| (i, Part::Content));
+            }
             let part = self.policy.hit(w.x, w.y, sw, sh, px, py)?;
             // A window that fills the screen has no edges to drag, and a
             // fullscreen one no frame at all.
@@ -1748,12 +1814,15 @@ impl Server {
                 self.damage_all();
             }
             let bounds = self.windows.get(i).map(|w| self.bounds_of(w));
+            // A framed window's title bar stays on the screen; one with its
+            // own frame may go up until the window proper touches the top.
+            let top = self.windows.get(i).map(|w| if self.frameless(w) { -f64::from(self.geometry_of(w).1) } else { f64::from(TITLE_H) }).unwrap_or(0.0);
             if let (Some(b), Some(w)) = (bounds, self.windows.get_mut(i)) {
                 self.damage = self.damage.union(b);
                 #[allow(clippy::cast_possible_truncation, reason = "pointer coordinates are clamped to the screen")]
                 {
                     w.x = (self.pointer.0 - ox) as i32;
-                    w.y = (self.pointer.1 - oy).max(f64::from(TITLE_H)) as i32;
+                    w.y = (self.pointer.1 - oy).max(top) as i32;
                 }
                 if let Some(nb) = self.windows.get(i).map(|w| self.bounds_of(w)) {
                     self.damage = self.damage.union(nb);

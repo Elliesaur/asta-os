@@ -1,7 +1,8 @@
 //! asta-world: software from other distributions, each in its own root.
 //!
 //!   asta-world create alpine NAME [--version V --sha256 HASH] [--mirror URL]
-//!   asta-world run NAME [--gui] -- PROGRAM [ARGS]   (e.g. -- apk add foot)
+//!   asta-world create debian NAME    (for software that needs glibc, or ships only as .deb)
+//!   asta-world run NAME [--gui] [--user] -- PROGRAM [ARGS]   (e.g. -- apk add foot)
 //!   asta-world seat-run NAME -- PROGRAM [ARGS]       a compositor (what session scripts run)
 //!   asta-world session NAME -- PROGRAM [ARGS]       make NAME's program the GUI session
 //!   asta-world list | delete NAME
@@ -18,6 +19,10 @@
 //! - only a short allowlist of capabilities (no mounting, chroot, raw
 //!   sockets, raw devices, modules, ptrace...), no new privileges, and
 //!   /persist is nosuid,nodev, so nothing planted in a world gains anything.
+//!
+//! `--user` runs the program as an ordinary user of the world (uid 1000, home
+//! /home/user) and not its root: the way to run a browser, so that a page
+//! which breaks out of the browser's own sandbox isn't root over the world.
 //!
 //! `--gui` adds just the Wayland socket: the app is a window like any other.
 //! A world made the GUI *session* (asta-world session) is trusted with more:
@@ -41,6 +46,15 @@ const WORLDS: &str = "/persist/worlds";
 /// latest-releases.yaml for this release).
 const ALPINE_VERSION: &str = "3.25.0";
 const ALPINE_SHA256: &str = "2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568";
+/// Debian's minimal root: the one behind its official container image, as
+/// built by Debian's developers (github.com/debuerreotype/docker-debian-artifacts,
+/// pinned to one commit there and to the archive's hash).
+const DEBIAN_VERSION: &str = "13.8";
+const DEBIAN_COMMIT: &str = "865e49bb5782df1fa4b4c4d8d474e3583b67bfda";
+const DEBIAN_SHA256: &str = "40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861";
+/// The certificate bundle Asta itself trusts: a new Debian root has none,
+/// and apt needs one to reach its repositories over HTTPS.
+const CA_BUNDLE: &str = "/usr/share/asta/cacert.pem";
 /// AARNet (Australia) carries Alpine; `--mirror` picks another.
 const ALPINE_MIRROR: &str = "https://mirror.aarnet.edu.au/pub/alpine";
 
@@ -82,12 +96,13 @@ fn dispatch(args: &[String]) -> R<u8> {
     match head {
         ["list"] => list(),
         ["create", "alpine", name, ..] => create_alpine(name, args),
+        ["create", "debian", name] => create_debian(name),
         ["delete", name] => delete(name),
-        ["run", name, opts @ ..] if !cmd.is_empty() && !opts.contains(&"--seat") => run(name, Access::from_opts(opts), cmd),
-        ["seat-run", name] if !cmd.is_empty() => run(name, Access::Seat, cmd),
-        ["enter", name, opts @ ..] if !cmd.is_empty() => enter(name, Access::from_opts(opts), cmd),
+        ["run", name, opts @ ..] if !cmd.is_empty() && !opts.contains(&"--seat") => run(name, Access::from_opts(opts), opts.contains(&"--user"), cmd),
+        ["seat-run", name] if !cmd.is_empty() => run(name, Access::Seat, false, cmd),
+        ["enter", name, opts @ ..] if !cmd.is_empty() => enter(name, Access::from_opts(opts), opts.contains(&"--user"), cmd),
         ["session", name] if !cmd.is_empty() => session(name, cmd),
-        _ => Err("usage: asta-world create alpine NAME | run NAME [--gui] -- PROGRAM [ARGS] | seat-run NAME -- COMPOSITOR | session NAME -- PROGRAM [ARGS] | list | delete NAME".into()),
+        _ => Err("usage: asta-world create alpine|debian NAME | run NAME [--gui] [--user] -- PROGRAM [ARGS] | seat-run NAME -- COMPOSITOR | session NAME -- PROGRAM [ARGS] | list | delete NAME".into()),
     }
 }
 
@@ -104,12 +119,64 @@ fn list() -> R<u8> {
     let mut names: Vec<String> = fs::read_dir(WORLDS).map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| valid_name(n)).collect()).unwrap_or_default();
     names.sort();
     if names.is_empty() {
-        println!("no worlds yet (asta-world create alpine NAME)");
+        println!("no worlds yet (asta-world create alpine NAME, or debian)");
     }
     for n in names {
         let about = fs::read_to_string(format!("{}/{}/world.conf", WORLDS, n)).unwrap_or_default();
         println!("{:<20} {}", n, about.lines().next().unwrap_or(""));
     }
+    Ok(0)
+}
+
+/// Download a distribution's root archive (a .tar.gz), check it against its
+/// pinned SHA-256, and unpack it as world `name`. Nothing is unpacked
+/// unless the hash matches.
+fn unpack_root(name: &str, root: &str, url: &str, file: &str, sha: &str) -> R<()> {
+    private_worlds_dir()?;
+    let dl = format!("{}/.downloads", WORLDS);
+    fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
+    let path = format!("{}/{}", dl, file);
+    println!("== downloading {}", url);
+    tool("/usr/bin/curl", &["-fsSL", "--max-filesize", "134217728", "-o", &path, url])?;
+    let sum = Command::new("/usr/bin/sha256sum").arg(&path).output().map_err(|e| e.to_string())?;
+    let got: String = String::from_utf8_lossy(&sum.stdout).chars().take(64).collect();
+    if got != sha {
+        let _ = fs::remove_file(&path);
+        return Err(format!("{} doesn't match its pinned SHA-256 (got {}); not unpacked", file, got));
+    }
+    println!("== verified; unpacking into {}", root);
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    if let Err(e) = tool("/usr/bin/tar", &["-xzf", &path, "-C", root, "--numeric-owner"]) {
+        let _ = fs::remove_dir_all(format!("{}/{}", WORLDS, name));
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// A Debian world: apt over HTTPS through the world's relay, trusting the
+/// certificates Asta trusts until Debian's own ca-certificates is installed.
+fn create_debian(name: &str) -> R<u8> {
+    let root = root_of(name)?;
+    if fs::metadata(&root).is_ok() {
+        return Err(format!("world {} already exists", name));
+    }
+    let file = format!("debian-{}-slim-amd64.tar.gz", DEBIAN_VERSION);
+    let url = format!("https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/{}/trixie/slim/oci/blobs/rootfs.tar.gz", DEBIAN_COMMIT);
+    unpack_root(name, &root, &url, &file, DEBIAN_SHA256)?;
+    // Never through a symlink the archive might carry (/etc/... -> the host).
+    for dir in ["etc", "etc/apt", "etc/apt/sources.list.d", "etc/apt/apt.conf.d"] {
+        real_dir(&format!("{}/{}", root, dir))?;
+    }
+    let sources = "Types: deb\nURIs: https://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n\n\
+                   Types: deb\nURIs: https://deb.debian.org/debian-security\nSuites: trixie-security\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.pgp\n";
+    write_new(&format!("{}/etc/apt/sources.list.d/debian.sources", root), sources)?;
+    let bundle = fs::read_to_string(CA_BUNDLE).map_err(|e| format!("{}: {}", CA_BUNDLE, e))?;
+    write_new(&format!("{}/etc/apt/asta-ca.pem", root), &bundle)?;
+    // Recommended packages are left out: worlds stay as small as what was asked for.
+    write_new(&format!("{}/etc/apt/apt.conf.d/90asta", root), "Acquire::https::CAInfo \"/etc/apt/asta-ca.pem\";\nAPT::Install-Recommends \"false\";\n")?;
+    write_new(&format!("{}/etc/resolv.conf", root), "# No DNS: the proxy at HTTPS_PROXY resolves names, outside the world.\n")?;
+    fs::write(format!("{}/{}/world.conf", WORLDS, name), format!("debian {}\n", DEBIAN_VERSION)).map_err(|e| e.to_string())?;
+    println!("== world {} ready: asta-world run {} -- apt update, then -- apt install PACKAGE", name, name);
     Ok(0)
 }
 
@@ -131,24 +198,7 @@ fn create_alpine(name: &str, args: &[String]) -> R<u8> {
     let branch: String = version.split('.').take(2).collect::<Vec<_>>().join(".");
     let file = format!("alpine-minirootfs-{}-x86_64.tar.gz", version);
     let url = format!("{}/v{}/releases/x86_64/{}", mirror, branch, file);
-    private_worlds_dir()?;
-    let dl = format!("{}/.downloads", WORLDS);
-    fs::create_dir_all(&dl).map_err(|e| e.to_string())?;
-    let path = format!("{}/{}", dl, file);
-    println!("== downloading {}", url);
-    tool("/usr/bin/curl", &["-fsSL", "--max-filesize", "67108864", "-o", &path, &url])?;
-    let sum = Command::new("/usr/bin/sha256sum").arg(&path).output().map_err(|e| e.to_string())?;
-    let got: String = String::from_utf8_lossy(&sum.stdout).chars().take(64).collect();
-    if got != sha {
-        let _ = fs::remove_file(&path);
-        return Err(format!("{} doesn't match its pinned SHA-256 (got {}); not unpacked", file, got));
-    }
-    println!("== verified; unpacking into {}", root);
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    if let Err(e) = tool("/usr/bin/tar", &["-xzf", &path, "-C", &root, "--numeric-owner"]) {
-        let _ = fs::remove_dir_all(format!("{}/{}", WORLDS, name));
-        return Err(e);
-    }
+    unpack_root(name, &root, &url, &file, &sha)?;
     // Never through a symlink the archive might carry (/etc/... -> the host).
     real_dir(&format!("{}/etc", root))?;
     real_dir(&format!("{}/etc/apk", root))?;
@@ -260,7 +310,7 @@ fn write_new(path: &str, text: &str) -> R<()> {
 /// Run a program in a world. This process makes the namespaces and serves
 /// the world's network relay; `asta-world enter` (re-run as PID 1 of the new
 /// PID namespace) builds the world's view of the system and becomes the program.
-fn run(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
+fn run(name: &str, access: Access, user: bool, cmd: &[&str]) -> R<u8> {
     use std::os::fd::AsFd;
     let root = root_of(name)?;
     if fs::metadata(format!("{}/etc", root)).is_err() {
@@ -311,7 +361,7 @@ fn run(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     asta_sys::set_interface_up(probe.as_fd(), "lo", true).map_err(|x| e("loopback", x))?;
     let listener = std::net::TcpListener::bind("127.0.0.1:3128").map_err(|x| format!("relay: {}", x))?;
     let _ = tx.send(listener);
-    let status = Command::new("/proc/self/exe").arg("enter").arg(name).arg(access.flag()).arg("--").args(cmd).status().map_err(|x| format!("entering world {}: {}", name, x))?;
+    let status = Command::new("/proc/self/exe").arg("enter").arg(name).arg(access.flag()).args(user.then_some("--user")).arg("--").args(cmd).status().map_err(|x| format!("entering world {}: {}", name, x))?;
     drop(lock);
     Ok(status.code().and_then(|c| u8::try_from(c).ok()).unwrap_or(1))
 }
@@ -342,7 +392,10 @@ const SEAT_DEVICES: &[&str] = &["dri", "input", "fb0"];
 
 /// Inside the new namespaces, as their PID 1: build the world's view of
 /// the system, lock it down, and become the program.
-fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
+/// The world's ordinary user (`--user`).
+const USER_ID: u32 = 1000;
+
+fn enter(name: &str, access: Access, user: bool, cmd: &[&str]) -> R<u8> {
     if std::process::id() != 1 {
         return Err("enter is asta-world's own step (use asta-world run)".into());
     }
@@ -428,6 +481,17 @@ fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
         fs::DirBuilder::new().mode(0o700).create(at("run/user")).map_err(|x| x.to_string())?;
         fs::write(at("run/user/wayland-asta"), "").map_err(|x| x.to_string())?;
         bind("/run/wayland/wayland-0", &at("run/user/wayland-asta"), MS_NODEV | MS_NOEXEC)?;
+        if user {
+            std::os::unix::fs::chown(at("run/user"), Some(USER_ID), Some(USER_ID)).map_err(|x| x.to_string())?;
+        }
+    }
+    if user {
+        // Its home, made once and never through a symlink the world planted.
+        real_dir(&at("home")).or_else(|_missing| fs::create_dir(at("home")).map_err(|x| x.to_string()))?;
+        if real_dir(&at("home/user")).is_err() {
+            fs::create_dir(at("home/user")).map_err(|x| format!("/home/user: {}", x))?;
+            std::os::unix::fs::chown(at("home/user"), Some(USER_ID), Some(USER_ID)).map_err(|x| x.to_string())?;
+        }
     }
     std::os::unix::fs::chroot(&root).map_err(|x| format!("chroot: {}", x))?;
     std::env::set_current_dir("/").map_err(|x| x.to_string())?;
@@ -447,8 +511,12 @@ fn enter(name: &str, access: Access, cmd: &[&str]) -> R<u8> {
     let (program, args) = cmd.split_first().ok_or("nothing to run")?;
     let mut c = Command::new(program);
     let proxy = "http://127.0.0.1:3128";
-    c.args(args).env_clear().env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").env("HOME", "/root").env("TERM", std::env::var("TERM").unwrap_or_else(|_unset| "xterm-256color".into()));
+    c.args(args).env_clear().env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin").env("HOME", if user { "/home/user" } else { "/root" }).env("TERM", std::env::var("TERM").unwrap_or_else(|_unset| "xterm-256color".into()));
     c.env("HTTPS_PROXY", proxy).env("https_proxy", proxy).env("HTTP_PROXY", proxy).env("http_proxy", proxy);
+    if user {
+        // Root's extra groups are dropped with it.
+        c.uid(USER_ID).gid(USER_ID).env("USER", "user").env("LOGNAME", "user").current_dir("/home/user");
+    }
     if let Ok(v) = std::env::var("LANG") {
         c.env("LANG", v);
     }
