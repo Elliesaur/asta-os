@@ -22,7 +22,7 @@ asta-world delete apps
 ## Three ways onto the screen, least trust first
 
 1. **A window on Asta's desktop**: `asta-world run apps --gui -- firefox`. The world gets only the display socket (inside it: `WAYLAND_DISPLAY=wayland-asta` in `/run/user`). Use this first.
-2. **A desktop in one Asta window**: a compositor from the world, drawing into a single window that opens filling the screen. `asta-world run apps --gui -- sway` gives a tiling desktop with its own bar; `asta-world run apps --gui -- cage firefox` shows one program and nothing else, for one that misbehaves as a plain window. Still only the socket: nothing in the world sees the keyboard except through that window. The clipboard doesn't cross between it and Asta's windows. Ctrl+Alt+M and Ctrl+Alt+F (Asta's keys) toggle the window between filling the screen and not.
+2. **A desktop in one Asta window**: a compositor from the world, drawing into a single window that opens filling the screen. `asta-world run apps --gui -- sway` gives a tiling desktop with its own bar; `asta-world run apps --gui -- cage firefox` shows one program and nothing else, for one that misbehaves as a plain window. Still only the socket: nothing in the world sees the keyboard except through that window. The clipboard doesn't cross between it and Asta's windows. Asta's own keys act on that window, not inside it: Ctrl+Alt+M and Ctrl+Alt+F fill the screen or not, Ctrl+Alt+Left/Right/Up/Down snap it.
 3. **A desktop that owns the screen** (below): the world's compositor replaces Asta's. It sees every key and can show and type into Asta's own windows, the coding agent's terminal among them, so that world is trusted as much as Asta itself. Only when the person asks for it.
 
 ## A whole desktop from a world (e.g. KDE Plasma)

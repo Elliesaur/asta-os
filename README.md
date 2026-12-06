@@ -118,9 +118,12 @@ installs with `asta install /dev/vda`.
 - **The GUI.** `asta gui start` starts it, and `asta gui on` starts it at every
   boot. It is a small Wayland compositor with Asta's own toolkit, on its own
   terminal. Ctrl+Alt+F1 to F6 go to the text terminals and Alt+F7 comes back.
-  It has a terminal (`asta-term`) and a calculator. Double-click a title bar,
-  or press Ctrl+Alt+M, and the window fills the screen; Ctrl+Alt+F does the
-  same without a frame. The same keys put it back.
+  It has a terminal (`asta-term`) and a calculator. Windows snap: drag one by
+  its title bar to the left or right edge for that half of the screen, or to
+  the top edge to fill it, and drag it away to get its size back.
+  Ctrl+Alt+Left, Right, Up and Down do the same from the keyboard. A
+  double-click on a title bar, or Ctrl+Alt+M, also fills the screen, and
+  Ctrl+Alt+F does it without a frame.
 
   Doom runs on it too: doomgeneric with Freedoom's game data, as a window on
   Asta's desktop with sound. It isn't in this repository. Ask the coding agent

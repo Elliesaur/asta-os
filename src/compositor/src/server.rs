@@ -159,6 +159,9 @@ pub enum Mode {
     Maximized,
     /// The whole screen, no frame.
     Fullscreen,
+    /// Snapped to the left or right half of the screen.
+    Left,
+    Right,
 }
 
 /// How deep subsurfaces and popups may nest.
@@ -245,6 +248,10 @@ const STATE_MAXIMIZED: u32 = 1;
 const STATE_FULLSCREEN: u32 = 2;
 const STATE_RESIZING: u32 = 3;
 const STATE_ACTIVATED: u32 = 4;
+const STATE_TILED_LEFT: u32 = 5;
+const STATE_TILED_RIGHT: u32 = 6;
+const STATE_TILED_TOP: u32 = 7;
+const STATE_TILED_BOTTOM: u32 = 8;
 
 pub struct Server {
     pub clients: HashMap<u64, Client>,
@@ -264,6 +271,11 @@ pub struct Server {
     keyboard_focus: Option<(u64, u32)>,
     /// A window moved by its title bar: (client, surface, pointer offset).
     dragging: Option<(u64, u32, f64, f64)>,
+    /// Where the pointer was when that drag began (a snapped window comes
+    /// loose only once it has been pulled a little way).
+    drag_from: (f64, f64),
+    /// Where the dragged window would snap if let go now (drawn as an outline).
+    snap: Option<Mode>,
     resizing: Option<Resize>,
     /// How many mouse buttons are down (a client may only start a move or
     /// resize while one is).
@@ -306,6 +318,8 @@ impl Server {
             pointer_focus: None,
             keyboard_focus: None,
             dragging: None,
+            drag_from: (0.0, 0.0),
+            snap: None,
             resizing: None,
             buttons: 0,
             modifiers: 0,
@@ -800,6 +814,7 @@ impl Server {
                     self.start_resize(cid, surface, edges);
                 } else {
                     self.dragging = Some((cid, surface, self.pointer.0 - f64::from(wx), self.pointer.1 - f64::from(wy)));
+                    self.drag_from = self.pointer;
                 }
             }
             (Obj::Toplevel { surface }, 7) | (Obj::Toplevel { surface }, 8) => {
@@ -1315,14 +1330,24 @@ impl Server {
         w.mode = mode;
         let (x, y, nw, nh) = match mode {
             Mode::Normal => w.restore,
-            Mode::Maximized => (0, TITLE_H, sw, sh.saturating_sub(TITLE_H)),
             Mode::Fullscreen => (0, 0, sw, sh),
+            _ => Self::area(mode, sw, sh),
         };
         (w.x, w.y) = (x, y);
         self.dragging = None;
         self.resizing = None;
         self.configure(cid, sid, nw, nh, false);
         self.damage_all();
+    }
+
+    /// The content area of a window that fills the screen or half of it.
+    fn area(mode: Mode, sw: i32, sh: i32) -> (i32, i32, i32, i32) {
+        let (half, h) = (sw / 2, sh.saturating_sub(TITLE_H));
+        match mode {
+            Mode::Left => (0, TITLE_H, half, h),
+            Mode::Right => (half, TITLE_H, sw.saturating_sub(half), h),
+            _ => (0, TITLE_H, sw, h),
+        }
     }
 
     /// The focused window fills the screen, or goes back (a key or a double click).
@@ -1556,6 +1581,14 @@ impl Server {
                 self.draw_tree(canvas, p.client, p.surface, at, clip, 0);
             }
         }
+        if let Some(mode) = self.snap {
+            let (x, y, w, h) = Self::area(mode, i32::try_from(self.screen_w).unwrap_or(0), i32::try_from(self.screen_h).unwrap_or(0));
+            let (top, line) = (y.saturating_sub(TITLE_H), 3);
+            let full = h.saturating_add(TITLE_H);
+            for r in [Rect::new(x, top, w, line), Rect::new(x, top.saturating_add(full).saturating_sub(line), w, line), Rect::new(x, top, line, full), Rect::new(x.saturating_add(w).saturating_sub(line), top, line, full)] {
+                canvas.fill(r, 0xff7f_b2e5, clip);
+            }
+        }
         let (px, py) = self.pointer_pos();
         canvas.cursor(px, py, clip);
     }
@@ -1608,8 +1641,9 @@ impl Server {
             // A window that fills the screen has no edges to drag, and a
             // fullscreen one no frame at all.
             match (w.mode, part) {
-                (Mode::Normal, _) | (_, Part::Content) | (Mode::Maximized, Part::TitleBar | Part::Close) => Some((i, part)),
-                _ => None,
+                (Mode::Fullscreen, Part::Content) | (Mode::Normal, _) => Some((i, part)),
+                (Mode::Fullscreen, _) | (_, Part::Edge(_)) => None,
+                _ => Some((i, part)),
             }
         })
     }
@@ -1633,6 +1667,12 @@ impl Server {
         match self.windows.iter().find(|w| w.client == cid && w.surface == sid).map(|w| w.mode) {
             Some(Mode::Maximized) => states.extend_from_slice(&STATE_MAXIMIZED.to_le_bytes()),
             Some(Mode::Fullscreen) => states.extend_from_slice(&STATE_FULLSCREEN.to_le_bytes()),
+            Some(side @ (Mode::Left | Mode::Right)) => {
+                let edge = if side == Mode::Left { STATE_TILED_LEFT } else { STATE_TILED_RIGHT };
+                for state in [edge, STATE_TILED_TOP, STATE_TILED_BOTTOM] {
+                    states.extend_from_slice(&state.to_le_bytes());
+                }
+            }
             _ => {}
         }
         if resizing {
@@ -1688,6 +1728,25 @@ impl Server {
                 self.dragging = None;
                 return;
             };
+            if self.windows.get(i).is_some_and(|w| w.mode != Mode::Normal) {
+                // Snapped or filling the screen: it comes loose once pulled
+                // a little, back at its own size under the pointer.
+                let pulled = (self.pointer.0 - self.drag_from.0).abs().max((self.pointer.1 - self.drag_from.1).abs());
+                if pulled < 12.0 {
+                    return;
+                }
+                self.set_mode(cid, sid, Mode::Normal);
+                let width = self.windows.get(i).map(|w| w.restore.2).unwrap_or(0);
+                self.dragging = Some((cid, sid, f64::from(width) / 2.0, -f64::from(TITLE_H) / 2.0));
+                self.pointer_moved(self.pointer.0, self.pointer.1);
+                return;
+            }
+            // At the top edge it would fill the screen; at a side, that half.
+            let snap = self.policy.snap(self.pointer_pos(), (self.screen_w, self.screen_h));
+            if snap != self.snap {
+                self.snap = snap;
+                self.damage_all();
+            }
             let bounds = self.windows.get(i).map(|w| self.bounds_of(w));
             if let (Some(b), Some(w)) = (bounds, self.windows.get_mut(i)) {
                 self.damage = self.damage.union(b);
@@ -1735,7 +1794,11 @@ impl Server {
         self.buttons = if pressed { self.buttons.saturating_add(1) } else { self.buttons.saturating_sub(1) };
         if !pressed {
             // A grab ends when the button goes up (the client never saw it go down).
-            let ended = self.dragging.take().is_some();
+            let dragged = self.dragging.take();
+            let ended = dragged.is_some();
+            if let (Some((cid, sid, ..)), Some(mode)) = (dragged, self.snap.take()) {
+                self.set_mode(cid, sid, mode);
+            }
             if let Some(r) = self.resizing.take() {
                 // The last configure without "resizing"; the size is the client's own.
                 let size = self.windows.iter().find(|w| w.client == r.client && w.surface == r.surface).map(|w| self.size_of(w));
@@ -1782,9 +1845,10 @@ impl Server {
                                 return;
                             }
                             self.title_click = Some((cid, sid, Instant::now()));
-                            let normal = self.windows.iter().any(|w| w.client == cid && w.surface == sid && w.mode == Mode::Normal);
-                            if normal {
+                            let movable = self.windows.iter().any(|w| w.client == cid && w.surface == sid && w.mode != Mode::Fullscreen);
+                            if movable {
                                 self.dragging = Some((cid, sid, self.pointer.0 - wx, self.pointer.1 - wy));
+                                self.drag_from = self.pointer;
                             }
                             return;
                         }
@@ -1833,9 +1897,24 @@ impl Server {
         }
         // Ctrl+Alt+M: the focused window fills the screen under its title
         // bar, or goes back. Ctrl+Alt+F: the same without any frame.
-        if pressed && self.modifiers & 12 == 12 && (code == 50 || code == 33) {
-            self.toggle_mode(if code == 50 { Mode::Maximized } else { Mode::Fullscreen });
-            return;
+        // With the arrows: Left and Right snap it to that half, Up fills
+        // the screen, Down puts it back.
+        if pressed && self.modifiers & 12 == 12 {
+            let mode = match code {
+                50 => Some(Mode::Maximized),
+                33 => Some(Mode::Fullscreen),
+                105 => Some(Mode::Left),
+                106 => Some(Mode::Right),
+                _ => None,
+            };
+            if let Some(mode) = mode {
+                self.toggle_mode(mode);
+                return;
+            }
+            if let (103 | 108, Some((cid, sid))) = (code, self.keyboard_focus) {
+                self.set_mode(cid, sid, if code == 103 { Mode::Maximized } else { Mode::Normal });
+                return;
+            }
         }
         let Some((cid, _)) = self.keyboard_focus else { return };
         let (serial, time) = (self.serial(), self.time());

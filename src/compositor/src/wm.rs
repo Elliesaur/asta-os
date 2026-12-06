@@ -9,6 +9,7 @@
 
 use crate::display::Rect;
 use crate::render::{self, Canvas, TITLE_H};
+use crate::server::Mode;
 
 /// What part of a window the pointer is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +60,22 @@ impl Policy {
     /// themselves "wlroots", weston "Weston Compositor").
     pub fn starts_maximized(&self, app_id: &str, title: &str) -> bool {
         app_id == "wlroots" || title.starts_with("wlroots - ") || title.starts_with("Weston Compositor")
+    }
+
+    /// Where a window let go of at this pointer position would snap: the
+    /// top edge fills the screen, a side edge takes that half.
+    pub fn snap(&self, pointer: (i32, i32), screen: (u32, u32)) -> Option<Mode> {
+        let (w, _) = (i32::try_from(screen.0).unwrap_or(i32::MAX), screen.1);
+        const EDGE: i32 = 3;
+        if pointer.0 < EDGE {
+            Some(Mode::Left)
+        } else if pointer.0 >= w.saturating_sub(EDGE) {
+            Some(Mode::Right)
+        } else if pointer.1 < EDGE {
+            Some(Mode::Maximized)
+        } else {
+            None
+        }
     }
 
     /// The window's whole area on screen, frame included.
@@ -156,6 +173,17 @@ mod tests {
 
     fn policy() -> Policy {
         Policy { cascade: 0, font: None }
+    }
+
+    #[test]
+    fn snapping_at_the_screen_edges() {
+        let p = policy();
+        let at = |x, y| p.snap((x, y), (1280, 800));
+        assert_eq!(at(0, 300), Some(Mode::Left));
+        assert_eq!(at(1279, 300), Some(Mode::Right));
+        assert_eq!(at(640, 0), Some(Mode::Maximized));
+        assert_eq!(at(0, 0), Some(Mode::Left));
+        assert_eq!(at(640, 300), None);
     }
 
     #[test]
