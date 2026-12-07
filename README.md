@@ -7,26 +7,35 @@
 
 # AstaOS
 
-AstaOS, or Asta for short, is an experiment. Its goal is to show that an
-operating system a coding agent can rebuild from the inside can be built on
-Linux without the long dependency chains that invite supply-chain attacks.
+AstaOS, or Asta for short, is a Linux system that boots straight into a coding
+agent. There is no login prompt, the system itself has no packages, and the
+desktop is optional. You ask the agent for what you want, and it changes the
+operating system to do it.
 
-You change Asta by asking a coding agent: Claude Code, Codex, opencode or Crush,
-chosen at first boot. The agent edits the system's source, which is on the
-machine, and rebuilds it, kernel included. Each change runs on probation. If it
-fails its checks or never starts, the previous version comes back by itself.
+The agent is Claude Code, Codex, opencode or Crush, chosen at first boot. It
+edits the system's source, which is on the machine, and rebuilds it, kernel
+included. Each change runs on probation. If it fails its checks or never
+starts, the previous version comes back by itself.
 
-Asta runs in a virtual machine (QEMU/KVM). It takes signed upgrades without
-losing the changes made on it. It is built from pinned source: its own programs
-depend only on the Rust standard library, and nothing is fetched from a language
-registry. Software from other
-distributions, a browser for example, runs in a box beside the system and is
-never part of it.
+Asta is an experiment. Its goal is to show that a system like this can be built
+on Linux without the long dependency chains that invite supply-chain attacks.
+It is built from pinned source: its own programs depend only on the Rust
+standard library, and nothing is fetched from a language registry. Software
+from other distributions, a browser for example, runs in a box beside the
+system and is never part of it.
 
-![Asta's desktop with its own terminal beside Ladybird, Firefox and Dolphin](docs/images/desktop.png)
+Asta runs in a virtual machine (QEMU/KVM), and takes signed upgrades without
+losing the changes made on it.
 
-*Asta's own compositor and terminal, with Ladybird, Firefox and Dolphin running
-from worlds beside it.*
+![Asta booting: AstaBoot's list of generations, then init, then the coding agent](docs/images/boot.gif)
+
+*Eleven seconds from firmware to the agent: AstaBoot's list of generations,
+init, then the coding agent's prompt.*
+
+![The coding agent on Asta's console, answering a question about the system](docs/images/agent-console.png)
+
+*What Asta boots to: the coding agent on the console, here asked what is
+installed.*
 
 The name comes from Malcolm's daemon in Philip Pullman's *The Book of Dust*.
 Asta was built with the help of a coding agent.
@@ -54,7 +63,8 @@ installs with `asta install /dev/vda`.
 
 ## What it does
 
-- **A coding agent changes the system.** `/src` is Asta itself, in git, on the
+- **You boot into a coding agent.** It starts on the console, and it is how
+  you use the system and how you change it. `/src` is Asta itself, in git, on the
   machine. The agent edits it and runs `gen build && gen switch`. Only what
   changed is rebuilt, the kernel included when asked.
 - **Every change is on probation.** A new generation runs its checks and is
@@ -70,6 +80,11 @@ installs with `asta install /dev/vda`.
   packages in their own namespaces, with HTTPS-only network. Firefox, Ladybird
   and Dolphin run as windows on Asta's desktop, or a whole desktop such as
   sway or KDE Plasma can take the screen.
+
+![Asta's desktop with its own terminal beside Ladybird, Firefox and Dolphin](docs/images/desktop.png)
+
+*Asta's own compositor and terminal, with Ladybird, Firefox and Dolphin running
+from worlds beside it.*
 
 ![KDE Plasma from an Alpine world, with Asta's terminal beside Konsole](docs/images/plasma-world.png)
 
