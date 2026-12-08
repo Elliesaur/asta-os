@@ -47,8 +47,9 @@ mkdir -p "$REPO/build" "$DL"
 work=$(mktemp -d "$REPO/build/seed-get.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-# Private repository: release assets are fetched through GitHub's API with a
-# token (GITHUB_TOKEN, or your gh login), always by curl so size caps apply.
+# The public repository needs no login. For a private fork (ASTA_GITHUB_REPO),
+# release assets are fetched through GitHub's API with a token (GITHUB_TOKEN,
+# or your gh login), always by curl so size caps apply.
 github_token=${GITHUB_TOKEN:-}
 if [ -n "$github_tag" ] && [ -z "$github_token" ] && command -v gh >/dev/null; then
   github_token=$(gh auth token 2>/dev/null || true)

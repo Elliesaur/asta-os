@@ -168,8 +168,8 @@ An installed Asta upgrades in place and keeps everything made on it: files,
 settings, the coding agents and the changes to `/src`.
 
 1. It downloads the newest release, `asta-update-vN` on GitHub, and checks its
-   signature and every file's hash. While the repository is private it asks
-   once for a read-only token.
+   signature and every file's hash. It needs no GitHub account or token.
+   (`asta upgrade --token` saves one, for a fork that is private.)
 2. If the release needs a newer seed, it fetches and checks that too, and
    unpacks it to `/persist/seeds`.
 3. It merges the new source into `/src`. Your commits stay. If they conflict,

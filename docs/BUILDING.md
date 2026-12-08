@@ -168,8 +168,8 @@ seed/get.sh
 ```
 
 downloads the signed seed for this checkout's fingerprint from GitHub and checks
-it. It uses your `gh` login while the repository is private, and refuses
-anything that would unpack past 8 GiB. Or build it:
+it. It needs no GitHub login, and refuses anything that would unpack past
+8 GiB. Or build it:
 
 ```bash
 seed/build.sh
